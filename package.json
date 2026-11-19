@@ -4,10 +4,19 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5173 --strictPort",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview --port 4173 --strictPort",
+    "typecheck": "tsc -b && tsc -p tsconfig.e2e.json",
+    "sandbox": "AWS_PROFILE=personal AWS_REGION=us-east-1 ampx sandbox",
+    "sandbox:once": "AWS_PROFILE=personal AWS_REGION=us-east-1 ampx sandbox --once",
+    "sandbox:delete": "AWS_PROFILE=personal AWS_REGION=us-east-1 ampx sandbox delete",
+    "e2e:user": "AWS_PROFILE=personal NODE_OPTIONS=--no-network-family-autoselection node --env-file-if-exists=.env.e2e scripts/provision-e2e-user.mjs",
+    "e2e": "npm run e2e:user && playwright test",
+    "e2e:ui": "npm run e2e:user && playwright test --ui",
+    "e2e:full": "npm run sandbox:once && npm run e2e",
+    "e2e:install": "playwright install --with-deps chromium"
   },
   "dependencies": {
     "@aws-amplify/ui-react": "^6.15.7",
