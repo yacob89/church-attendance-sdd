@@ -22,6 +22,8 @@ import { SaintFormDialog } from '../components/SaintFormDialog';
 import {
   filterSaints,
   saintFullName,
+  saintGenderLabel,
+  type SaintGenderFilter,
   type SaintRecord,
 } from '../domain/saint';
 import {
@@ -29,6 +31,16 @@ import {
   useRestoreSaint,
   useSaints,
 } from '../hooks/useSaints';
+
+const GENDER_FILTER_OPTIONS: ReadonlyArray<{
+  value: SaintGenderFilter;
+  label: string;
+}> = [
+  { value: 'ALL', label: 'All' },
+  { value: 'MALE', label: 'Brothers' },
+  { value: 'FEMALE', label: 'Sisters' },
+  { value: 'UNSPECIFIED', label: 'Not specified' },
+];
 
 export function SaintsPage() {
   const { data: saints, isLoading, isError, error, refetch } = useSaints();
@@ -38,6 +50,7 @@ export function SaintsPage() {
 
   const [query, setQuery] = useState('');
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [selectedGender, setSelectedGender] = useState<SaintGenderFilter>('ALL');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<SaintRecord | null>(null);
   const [deleting, setDeleting] = useState<SaintRecord | null>(null);
@@ -45,8 +58,12 @@ export function SaintsPage() {
   const visibleSaints = filterSaints(saints ?? [], {
     query,
     tagIds: selectedTagIds,
+    gender: selectedGender,
   });
-  const hasFilters = query.trim().length > 0 || selectedTagIds.length > 0;
+  const hasFilters =
+    query.trim().length > 0 ||
+    selectedTagIds.length > 0 ||
+    selectedGender !== 'ALL';
 
   function toggleTagFilter(tagId: string) {
     setSelectedTagIds((current) =>
@@ -59,6 +76,7 @@ export function SaintsPage() {
   function clearFilters() {
     setQuery('');
     setSelectedTagIds([]);
+    setSelectedGender('ALL');
   }
 
   function openCreate() {
@@ -103,15 +121,48 @@ export function SaintsPage() {
         </Can>
       </header>
 
-      <div className="space-y-3">
+      <search aria-label="Filter saints" className="space-y-3">
         <Input
           data-testid="saint-search"
+          type="search"
           aria-label="Search saints"
           placeholder="Search by name, username, or email"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           className="sm:max-w-sm"
         />
+
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Filter by gender"
+        >
+          <span className="text-sm text-muted-foreground">Gender:</span>
+          {GENDER_FILTER_OPTIONS.map((option) => {
+            const selected = selectedGender === option.value;
+
+            return (
+              <Button
+                key={option.value}
+                type="button"
+                size="sm"
+                variant={selected ? 'secondary' : 'outline'}
+                aria-pressed={selected}
+                onClick={() => setSelectedGender(option.value)}
+              >
+                {option.label}
+              </Button>
+            );
+          })}
+          {hasFilters && tags.length === 0 && (
+            <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
 
         {tags.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
@@ -139,7 +190,7 @@ export function SaintsPage() {
             )}
           </div>
         )}
-      </div>
+      </search>
 
       {isError ? (
         <Card>
@@ -166,6 +217,7 @@ export function SaintsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                <TableHead>Gender</TableHead>
                 <TableHead>Contact</TableHead>
                 <TableHead>Tags</TableHead>
                 <TableHead>Status</TableHead>
@@ -190,6 +242,15 @@ export function SaintsPage() {
                       >
                         {name}
                       </Link>
+                    </TableCell>
+                    <TableCell
+                      className={
+                        saint.gender === null
+                          ? 'text-sm text-muted-foreground'
+                          : 'text-sm'
+                      }
+                    >
+                      {saintGenderLabel(saint.gender)}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       <div>{saint.email ?? '—'}</div>

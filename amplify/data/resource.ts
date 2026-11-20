@@ -45,6 +45,7 @@ const schema = a.schema({
     .model({
       firstName: a.string().required(),
       lastName: a.string().required(),
+      gender: a.enum(['MALE', 'FEMALE']),
       username: a.string(),
       email: a.email(),
       phone: a.phone(),

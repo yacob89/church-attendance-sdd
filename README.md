@@ -60,6 +60,12 @@ For day-to-day development, run `npm run sandbox` in one terminal to watch backe
 | `npm run e2e:ui` | Playwright UI mode |
 | `npm run e2e:full` | Deploy the sandbox, then run E2E |
 
+## Saint directory and gender backfill
+
+Each saint has a `gender` attribute (`MALE` / `FEMALE` in the data model, shown as **Brother** / **Sister** in the interface). Creating a saint or saving edits to an existing saint requires choosing **Brother** or **Sister**.
+
+The field is optional at the data layer so existing saints created before gender was added remain readable, usable, and archiveable/restorable without a data migration. They appear as **Not specified** in the directory and detail view. Administrators can select the **Not specified** gender filter on the Saints page to find legacy records and open Edit to assign **Brother** or **Sister**.
+
 ## Roles and admin access
 
 Every authenticated user can read meeting types, saints, tags, meetings, attendance, and reports. Creating, editing, deleting, archiving, and recording attendance require membership in the `ADMIN` Cognito group. Authorization is enforced by the data API, so hiding controls in the UI is never the only protection.

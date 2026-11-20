@@ -10,7 +10,7 @@ import { useTags } from '@/features/tags/hooks/useTags';
 import { Can } from '@/shared/auth/Can';
 import { DeleteSaintDialog } from '../components/DeleteSaintDialog';
 import { SaintFormDialog } from '../components/SaintFormDialog';
-import { saintFullName } from '../domain/saint';
+import { saintFullName, saintGenderLabel } from '../domain/saint';
 import {
   useArchiveSaint,
   useRestoreSaint,
@@ -125,6 +125,7 @@ export function SaintDetailPage() {
         </CardHeader>
         <CardContent>
           <dl className="space-y-3">
+            <DetailRow label="Gender" value={saintGenderLabel(saint.gender)} />
             <DetailRow label="Email" value={saint.email ?? '—'} />
             <DetailRow
               label="Username"

@@ -30,6 +30,7 @@ function saint(id: string, isActive = true): SaintRecord {
     id,
     firstName: 'First',
     lastName: id,
+    gender: null,
     username: null,
     email: null,
     phone: null,

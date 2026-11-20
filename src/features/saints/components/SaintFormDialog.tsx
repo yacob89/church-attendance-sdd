@@ -17,10 +17,14 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import type { TagRecord } from '@/features/tags/domain/tag';
 import {
+  SAINT_GENDER_LABELS,
+  SAINT_GENDERS,
   saintInputSchema,
   type SaintInput,
   type SaintRecord,
@@ -41,6 +45,7 @@ export function SaintFormDialog({
   tags,
 }: SaintFormDialogProps) {
   const isEditing = Boolean(saint);
+  const missingLegacyGender = isEditing && saint?.gender === null;
   const createSaint = useCreateSaint();
   const updateSaint = useUpdateSaint();
   const pending = createSaint.isPending || updateSaint.isPending;
@@ -51,6 +56,7 @@ export function SaintFormDialog({
     defaultValues: {
       firstName: '',
       lastName: '',
+      gender: undefined,
       username: '',
       email: '',
       phone: '',
@@ -62,6 +68,7 @@ export function SaintFormDialog({
       form.reset({
         firstName: saint?.firstName ?? '',
         lastName: saint?.lastName ?? '',
+        gender: saint?.gender ?? undefined,
         username: saint?.username ?? '',
         email: saint?.email ?? '',
         phone: saint?.phone ?? '',
@@ -108,7 +115,11 @@ export function SaintFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <form
+          onSubmit={form.handleSubmit(onSubmit)}
+          noValidate
+          className="space-y-4"
+        >
           <FieldGroup>
             <div className="grid gap-4 sm:grid-cols-2">
               <Controller
@@ -151,6 +162,83 @@ export function SaintFormDialog({
                 )}
               />
             </div>
+
+            <Controller
+              name="gender"
+              control={form.control}
+              render={({ field, fieldState }) => {
+                const describedBy =
+                  [
+                    missingLegacyGender ? 'saint-gender-help' : null,
+                    fieldState.invalid ? 'saint-gender-error' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined;
+
+                return (
+                  <FieldSet
+                    className="gap-2"
+                    data-invalid={fieldState.invalid}
+                  >
+                    <FieldLegend variant="label" className="mb-0">
+                      Gender
+                    </FieldLegend>
+                    <div className="grid grid-cols-2 gap-2">
+                      {SAINT_GENDERS.map((value, index) => {
+                        const id = `saint-gender-${value.toLowerCase()}`;
+                        const checked = field.value === value;
+
+                        return (
+                          <div
+                            key={value}
+                            className={`flex min-h-12 items-center gap-2.5 rounded-md border px-3 transition-colors ${
+                              checked
+                                ? 'border-primary bg-primary/5'
+                                : fieldState.invalid
+                                  ? 'border-destructive'
+                                  : 'border-input hover:bg-muted/50'
+                            }`}
+                          >
+                            <input
+                              ref={index === 0 ? field.ref : undefined}
+                              type="radio"
+                              id={id}
+                              name={field.name}
+                              value={value}
+                              required
+                              checked={checked}
+                              onChange={() => field.onChange(value)}
+                              onBlur={field.onBlur}
+                              aria-invalid={fieldState.invalid}
+                              aria-describedby={describedBy}
+                              className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            />
+                            <label
+                              htmlFor={id}
+                              className="flex flex-1 cursor-pointer items-center py-3 text-sm font-medium"
+                            >
+                              {SAINT_GENDER_LABELS[value]}
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {missingLegacyGender && (
+                      <FieldDescription id="saint-gender-help">
+                        This saint has no gender recorded yet. Choose Brother or
+                        Sister to save changes.
+                      </FieldDescription>
+                    )}
+                    {fieldState.invalid && (
+                      <FieldError
+                        id="saint-gender-error"
+                        errors={[fieldState.error]}
+                      />
+                    )}
+                  </FieldSet>
+                );
+              }}
+            />
 
             <Controller
               name="username"

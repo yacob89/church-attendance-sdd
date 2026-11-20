@@ -38,6 +38,7 @@ function toWriteData(input: SaintInput, isActive: boolean) {
   return {
     firstName: input.firstName,
     lastName: input.lastName,
+    gender: input.gender,
     username: input.username?.trim() || null,
     email: input.email?.trim() || null,
     phone: input.phone?.trim() || null,

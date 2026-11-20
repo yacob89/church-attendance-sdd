@@ -1,11 +1,13 @@
 import { getDataClient } from '@/shared/data/client';
 import { unwrap } from '@/shared/data/errors';
 import type { TagRecord } from '../../tags/domain/tag';
+import type { SaintGender } from '../domain/saint';
 
 export type SaintBase = {
   id: string;
   firstName: string;
   lastName: string;
+  gender: SaintGender | null;
   username: string | null;
   email: string | null;
   phone: string | null;
@@ -19,10 +21,11 @@ export type TagLink = {
   pairKey: string;
 };
 
-type SaintRow = {
+export type SaintRow = {
   id: string;
   firstName: string;
   lastName: string;
+  gender?: SaintGender | null;
   username?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -36,11 +39,12 @@ type TagRow = {
   color?: string | null;
 };
 
-function toBase(row: SaintRow): SaintBase {
+export function toSaintBase(row: SaintRow): SaintBase {
   return {
     id: row.id,
     firstName: row.firstName,
     lastName: row.lastName,
+    gender: row.gender ?? null,
     username: row.username ?? null,
     email: row.email ?? null,
     phone: row.phone ?? null,
@@ -93,12 +97,12 @@ export function createAmplifySaintStore(): SaintStore {
   return {
     async listSaints() {
       const rows = unwrap(await client.models.Saint.list());
-      return rows.map(toBase);
+      return rows.map(toSaintBase);
     },
 
     async findSaint(id) {
       const row = unwrap(await client.models.Saint.get({ id }));
-      return row ? toBase(row) : undefined;
+      return row ? toSaintBase(row) : undefined;
     },
 
     async listTags() {
@@ -132,11 +136,13 @@ export function createAmplifySaintStore(): SaintStore {
     },
 
     async create(data) {
-      return toBase(unwrap(await client.models.Saint.create(data)));
+      return toSaintBase(unwrap(await client.models.Saint.create(data)));
     },
 
     async update(id, data) {
-      return toBase(unwrap(await client.models.Saint.update({ id, ...data })));
+      return toSaintBase(
+        unwrap(await client.models.Saint.update({ id, ...data })),
+      );
     },
 
     async setActive(id, isActive) {
