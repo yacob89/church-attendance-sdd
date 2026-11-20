@@ -2,7 +2,8 @@ import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 
 /**
  * Signed-in users can read all attendance data. ADMIN has full access.
- * OPERATOR can create/delete Attendance and create Saint and SaintTag records.
+ * OPERATOR can create/delete Attendance, create/update MeetingHeadcount,
+ * and create Saint and SaintTag records.
  */
 const schema = a.schema({
   UserProfile: a
@@ -32,12 +33,30 @@ const schema = a.schema({
       meetingType: a.belongsTo('MeetingType', 'meetingTypeId'),
       date: a.date().required(),
       notes: a.string(),
+      attendanceMode: a.enum(['NAMED', 'HEADCOUNT']),
       attendanceRecordedAt: a.datetime(),
       attendances: a.hasMany('Attendance', 'meetingId'),
+      headcount: a.hasOne('MeetingHeadcount', 'meetingId'),
     })
     .secondaryIndexes((index) => [index('meetingTypeId'), index('date')])
     .authorization((allow) => [
       allow.authenticated().to(['read']),
+      allow.group('ADMIN'),
+    ]),
+
+  MeetingHeadcount: a
+    .model({
+      meetingId: a.id().required(),
+      meeting: a.belongsTo('Meeting', 'meetingId'),
+      brothers: a.integer().required(),
+      sisters: a.integer().required(),
+      confirmedByName: a.string().required(),
+      confirmedAt: a.datetime().required(),
+    })
+    .identifier(['meetingId'])
+    .authorization((allow) => [
+      allow.authenticated().to(['read']),
+      allow.group('OPERATOR').to(['create', 'update']),
       allow.group('ADMIN'),
     ]),
 

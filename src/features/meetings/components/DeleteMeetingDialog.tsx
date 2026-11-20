@@ -54,8 +54,9 @@ export function DeleteMeetingDialog({
             Delete the {meeting ? formatMeetingDate(meeting.date) : ''} meeting?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            This also deletes every attendance record for the meeting. This
-            cannot be undone.
+            {meeting?.attendanceMode === 'HEADCOUNT'
+              ? 'This also deletes the confirmed headcount for the meeting. This cannot be undone.'
+              : 'This also deletes every attendance record for the meeting. This cannot be undone.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

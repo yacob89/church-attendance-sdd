@@ -20,13 +20,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SortableTableHead,
+  type SortDirection,
+  toggleSortDirection,
+} from '@/components/ui/sortable-table-head';
 import { useMeetingTypes } from '@/features/meeting-types/hooks/useMeetingTypes';
 import { Can } from '@/shared/auth/Can';
 import { DeleteMeetingDialog } from '../components/DeleteMeetingDialog';
 import { MeetingFormDialog } from '../components/MeetingFormDialog';
 import {
+  attendanceModeLabel,
   filterMeetings,
   formatMeetingDate,
+  sortMeetings,
   type MeetingRecord,
 } from '../domain/meeting';
 import { useMeetings } from '../hooks/useMeetings';
@@ -38,15 +45,17 @@ export function MeetingsPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<MeetingRecord | null>(null);
   const [deleting, setDeleting] = useState<MeetingRecord | null>(null);
 
-  const visibleMeetings = filterMeetings(meetings ?? [], {
+  const filteredMeetings = filterMeetings(meetings ?? [], {
     meetingTypeId: typeFilter === 'all' ? undefined : typeFilter,
     from: from || undefined,
     to: to || undefined,
   });
+  const visibleMeetings = sortMeetings(filteredMeetings, sortDirection);
   const hasFilters = typeFilter !== 'all' || Boolean(from) || Boolean(to);
 
   function clearFilters() {
@@ -163,8 +172,16 @@ export function MeetingsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Date</TableHead>
+                <SortableTableHead
+                  direction={sortDirection}
+                  onToggle={() =>
+                    setSortDirection((current) => toggleSortDirection(current))
+                  }
+                >
+                  Date
+                </SortableTableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Mode</TableHead>
                 <TableHead>Notes</TableHead>
                 <TableHead>Attendance</TableHead>
                 <Can>
@@ -195,15 +212,40 @@ export function MeetingsPage() {
                         <span className="text-muted-foreground"> (retired)</span>
                       )}
                     </TableCell>
+                    <TableCell>
+                      <Badge variant="outline">
+                        {attendanceModeLabel(meeting.attendanceMode)}
+                      </Badge>
+                    </TableCell>
                     <TableCell className="max-w-xs truncate text-sm text-muted-foreground">
                       {meeting.notes ?? '—'}
                     </TableCell>
                     <TableCell>
-                      <Badge variant={meeting.recorded ? 'secondary' : 'outline'}>
-                        {meeting.recorded
-                          ? `Recorded · ${meeting.presentCount} present`
-                          : 'Not recorded'}
-                      </Badge>
+                      {meeting.attendanceMode === 'HEADCOUNT' ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            variant={meeting.recorded ? 'secondary' : 'outline'}
+                          >
+                            {meeting.recorded && meeting.headcount
+                              ? `Recorded · ${meeting.headcount.total} total`
+                              : 'Not recorded'}
+                          </Badge>
+                          {meeting.recorded && meeting.headcount && (
+                            <span className="text-xs text-muted-foreground">
+                              {meeting.headcount.brothers} brothers ·{' '}
+                              {meeting.headcount.sisters} sisters
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <Badge
+                          variant={meeting.recorded ? 'secondary' : 'outline'}
+                        >
+                          {meeting.recorded
+                            ? `Recorded · ${meeting.presentCount} present`
+                            : 'Not recorded'}
+                        </Badge>
+                      )}
                     </TableCell>
                     <Can>
                       <TableCell className="text-right">

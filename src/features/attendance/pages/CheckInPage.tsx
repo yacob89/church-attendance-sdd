@@ -13,7 +13,10 @@ import { Link, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatMeetingDate } from '@/features/meetings/domain/meeting';
+import {
+  formatMeetingDate,
+  type MeetingRecord,
+} from '@/features/meetings/domain/meeting';
 import { useMeeting } from '@/features/meetings/hooks/useMeetings';
 import { saintRepository } from '@/features/saints/api';
 import type { SaintRecord } from '@/features/saints/domain/saint';
@@ -23,6 +26,7 @@ import { Can } from '@/shared/auth/Can';
 import { ROLES } from '@/shared/auth/roles';
 import { CheckInCounter } from '../components/CheckInCounter';
 import { CheckInSaintRow } from '../components/CheckInSaintRow';
+import { HeadcountCheckInCard } from '../components/HeadcountCheckInCard';
 import { QuickAddVisitorDialog } from '../components/QuickAddVisitorDialog';
 import { selectableSaints } from '../domain/attendance';
 import { createSaintSearchIndex } from '../domain/searchSaints';
@@ -89,17 +93,64 @@ export function CheckInWorkspace({
   meetingId,
   escalationThresholdMs = ESCALATION_THRESHOLD_MS,
 }: CheckInWorkspaceProps) {
-  const queryClient = useQueryClient();
   const {
     data: meeting,
     isLoading: meetingLoading,
     isError: meetingError,
     error: meetingLoadError,
   } = useMeeting(meetingId);
+
+  if (meetingLoading) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
+  }
+
+  if (meetingError || !meeting) {
+    return (
+      <section className="space-y-4">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Meeting not found
+        </h1>
+        <p className="text-muted-foreground">
+          {meetingError && meetingLoadError instanceof Error
+            ? meetingLoadError.message
+            : 'This meeting may have been deleted.'}
+        </p>
+        <Button asChild variant="outline">
+          <Link to="/meetings">Back to meetings</Link>
+        </Button>
+      </section>
+    );
+  }
+
+  if (meeting.attendanceMode === 'HEADCOUNT') {
+    return <HeadcountCheckInCard meeting={meeting} />;
+  }
+
+  return (
+    <NamedCheckInWorkspace
+      meeting={meeting}
+      escalationThresholdMs={escalationThresholdMs}
+    />
+  );
+}
+
+function NamedCheckInWorkspace({
+  meeting,
+  escalationThresholdMs,
+}: {
+  meeting: MeetingRecord;
+  escalationThresholdMs: number;
+}) {
+  const queryClient = useQueryClient();
   const { data: saints = [], isLoading: saintsLoading } = useSaints();
   const { data: tags = [] } = useTags();
 
-  const live = useLiveAttendance(meeting?.id);
+  const live = useLiveAttendance(meeting.id);
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<CheckInFilter>('all');
@@ -233,33 +284,6 @@ export function CheckInWorkspace({
       setQuery('');
       searchInputRef.current?.focus();
     }
-  }
-
-  if (meetingLoading) {
-    return (
-      <div className="space-y-3">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
-  }
-
-  if (meetingError || !meeting) {
-    return (
-      <section className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Meeting not found
-        </h1>
-        <p className="text-muted-foreground">
-          {meetingError && meetingLoadError instanceof Error
-            ? meetingLoadError.message
-            : 'This meeting may have been deleted.'}
-        </p>
-        <Button asChild variant="outline">
-          <Link to="/meetings">Back to meetings</Link>
-        </Button>
-      </section>
-    );
   }
 
   const dateLabel = formatMeetingDate(meeting.date);

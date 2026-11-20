@@ -34,6 +34,24 @@ const CREATE_ATTENDANCE = `
   }
 `;
 
+const CREATE_HEADCOUNT = `
+  mutation CreateMeetingHeadcount($input: CreateMeetingHeadcountInput!) {
+    createMeetingHeadcount(input: $input) { meetingId }
+  }
+`;
+
+const DELETE_HEADCOUNT = `
+  mutation DeleteMeetingHeadcount($input: DeleteMeetingHeadcountInput!) {
+    deleteMeetingHeadcount(input: $input) { meetingId }
+  }
+`;
+
+const GET_HEADCOUNT = `
+  query GetMeetingHeadcount($meetingId: ID!) {
+    getMeetingHeadcount(meetingId: $meetingId) { meetingId brothers sisters }
+  }
+`;
+
 const GET_MEETING = `
   query GetMeeting($id: ID!) {
     getMeeting(id: $id) { id attendanceRecordedAt }
@@ -43,6 +61,15 @@ const GET_MEETING = `
 const LIST_ATTENDANCES = `
   query ListAttendances($filter: ModelAttendanceFilterInput) {
     listAttendances(filter: $filter) { items { id meetingId saintId } }
+  }
+`;
+
+const LIST_SAINTS = `
+  query ListSaints($nextToken: String) {
+    listSaints(nextToken: $nextToken) {
+      items { id isActive }
+      nextToken
+    }
   }
 `;
 
@@ -75,9 +102,11 @@ type Fixtures = {
   typeBId: string;
   saintIds: string[];
   meetingIds: string[];
+  headcountMeetingIds: string[];
   m1: string;
   m2: string;
   m4: string;
+  m5: string;
 };
 
 async function openAs(browser: Browser, storageState: string) {
@@ -111,11 +140,16 @@ async function createSaint(
   page: Page,
   firstName: string,
   lastName: string,
+  gender?: 'MALE' | 'FEMALE',
 ) {
+  const input: Record<string, unknown> = { firstName, lastName };
+  if (gender) {
+    input.gender = gender;
+  }
   const result = await graphql<{ createSaint: { id: string } }>(
     page,
     CREATE_SAINT,
-    { input: { firstName, lastName } },
+    { input },
   );
   expect(result.errors).toBeUndefined();
   const id = result.data?.createSaint.id;
@@ -123,16 +157,55 @@ async function createSaint(
   return id;
 }
 
-async function createMeeting(page: Page, typeId: string, date: string) {
+async function createMeeting(
+  page: Page,
+  typeId: string,
+  date: string,
+  attendanceMode: 'NAMED' | 'HEADCOUNT' = 'NAMED',
+) {
   const result = await graphql<{ createMeeting: { id: string } }>(
     page,
     CREATE_MEETING,
-    { input: { meetingTypeId: typeId, date } },
+    { input: { meetingTypeId: typeId, date, attendanceMode } },
   );
   expect(result.errors).toBeUndefined();
   const id = result.data?.createMeeting.id;
   if (!id) throw new Error('Could not create the meeting fixture.');
   return id;
+}
+
+async function addHeadcount(
+  page: Page,
+  meetingId: string,
+  brothers: number,
+  sisters: number,
+) {
+  const result = await graphql(page, CREATE_HEADCOUNT, {
+    input: {
+      meetingId,
+      brothers,
+      sisters,
+      confirmedByName: 'e2e-admin@example.com',
+      confirmedAt: new Date().toISOString(),
+    },
+  });
+  expect(result.errors).toBeUndefined();
+}
+
+async function waitForHeadcount(page: Page, meetingId: string) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const result = await graphql<{
+      getMeetingHeadcount: { meetingId: string } | null;
+    }>(page, GET_HEADCOUNT, { meetingId });
+
+    if (result.data?.getMeetingHeadcount) {
+      return;
+    }
+
+    await page.waitForTimeout(250);
+  }
+
+  throw new Error('Headcount did not become visible in time.');
 }
 
 async function markRecorded(page: Page, meetingId: string) {
@@ -205,14 +278,15 @@ async function waitForAttendance(
 async function seedFixtures(page: Page, run: number): Promise<Fixtures> {
   const typeAId = await createType(page, `E2E Prayer ${run}`);
   const typeBId = await createType(page, `E2E Youth ${run}`);
-  const adaId = await createSaint(page, 'Ada', `Lovelace ${run}`);
-  const graceId = await createSaint(page, 'Grace', `Hopper ${run}`);
+  const adaId = await createSaint(page, 'Ada', `Lovelace ${run}`, 'FEMALE');
+  const graceId = await createSaint(page, 'Paul', `Hopper ${run}`, 'MALE');
   const ruthId = await createSaint(page, 'Ruth', `Bell ${run}`);
 
-  const m1 = await createMeeting(page, typeAId, '2026-01-10');
-  const m2 = await createMeeting(page, typeAId, '2026-02-14');
-  const m3 = await createMeeting(page, typeAId, '2026-03-01');
-  const m4 = await createMeeting(page, typeBId, '2026-01-20');
+  const m1 = await createMeeting(page, typeAId, '2026-01-10', 'NAMED');
+  const m2 = await createMeeting(page, typeAId, '2026-02-14', 'NAMED');
+  const m3 = await createMeeting(page, typeAId, '2026-03-01', 'NAMED');
+  const m4 = await createMeeting(page, typeBId, '2026-01-20', 'NAMED');
+  const m5 = await createMeeting(page, typeAId, '2026-01-25', 'HEADCOUNT');
 
   await addAttendance(page, m1, [adaId, graceId]);
   await markRecorded(page, m1);
@@ -220,24 +294,29 @@ async function seedFixtures(page: Page, run: number): Promise<Fixtures> {
   await markRecorded(page, m2);
   await addAttendance(page, m4, [ruthId]);
   await markRecorded(page, m4);
+  await addHeadcount(page, m5, 12, 18);
 
   await waitForMeeting(page, m1);
   await waitForMeeting(page, m2);
   await waitForMeeting(page, m3);
   await waitForMeeting(page, m4);
+  await waitForMeeting(page, m5);
   await waitForAttendance(page, m1, 2);
   await waitForAttendance(page, m2, 1);
   await waitForAttendance(page, m4, 1);
+  await waitForHeadcount(page, m5);
   await page.waitForTimeout(500);
 
   return {
     typeAId,
     typeBId,
     saintIds: [adaId, graceId, ruthId],
-    meetingIds: [m1, m2, m3, m4],
+    meetingIds: [m1, m2, m3, m4, m5],
+    headcountMeetingIds: [m5],
     m1,
     m2,
     m4,
+    m5,
   };
 }
 
@@ -254,6 +333,12 @@ async function cleanup(page: Page, fixtures: Fixtures) {
     }
   }
 
+  for (const meetingId of fixtures.headcountMeetingIds) {
+    await graphql(page, DELETE_HEADCOUNT, {
+      input: { meetingId },
+    }).catch(() => undefined);
+  }
+
   for (const meetingId of fixtures.meetingIds) {
     await graphql(page, DELETE_MEETING, { input: { id: meetingId } });
   }
@@ -262,6 +347,36 @@ async function cleanup(page: Page, fixtures: Fixtures) {
   }
   await graphql(page, DELETE_TYPE, { input: { id: fixtures.typeAId } });
   await graphql(page, DELETE_TYPE, { input: { id: fixtures.typeBId } });
+}
+
+async function countActiveSaints(page: Page): Promise<number> {
+  let count = 0;
+  let nextToken: string | null = null;
+
+  do {
+    const result: {
+      data?: {
+        listSaints: {
+          items: { id: string; isActive?: boolean | null }[];
+          nextToken: string | null;
+        };
+      } | null;
+      errors?: { message: string }[];
+    } = await graphql(page, LIST_SAINTS, { nextToken });
+    expect(result.errors).toBeUndefined();
+    for (const saint of result.data?.listSaints.items ?? []) {
+      if (saint.isActive !== false) {
+        count += 1;
+      }
+    }
+    nextToken = result.data?.listSaints.nextToken ?? null;
+  } while (nextToken);
+
+  return count;
+}
+
+function formatPct(numerator: number, denominator: number): string {
+  return `${((numerator / denominator) * 100).toFixed(1)}%`;
 }
 
 async function selectTypeFilter(page: Page, name: string) {
@@ -282,7 +397,7 @@ test('reports summarize recorded meetings, trends, and per-saint history', async
   const run = Date.now();
   const prayerName = `E2E Prayer ${run}`;
   const ada = `Ada Lovelace ${run}`;
-  const grace = `Grace Hopper ${run}`;
+  const paul = `Paul Hopper ${run}`;
   const ruth = `Ruth Bell ${run}`;
 
   await page.goto('/');
@@ -292,6 +407,7 @@ test('reports summarize recorded meetings, trends, and per-saint history', async
   await page.waitForFunction(() => Boolean(window.__e2e));
 
   const fixtures = await seedFixtures(page, run);
+  const activeSaints = await countActiveSaints(page);
 
   try {
     await page.goto('/reports');
@@ -299,9 +415,18 @@ test('reports summarize recorded meetings, trends, and per-saint history', async
       page.getByRole('heading', { name: 'Reports', level: 1 }),
     ).toBeVisible({ timeout: 30_000 });
 
-    await expect(page.getByTestId('report-active-saints')).toHaveText('3');
-    await expect(page.getByTestId('report-recorded-count')).toHaveText('3');
-    await expect(page.getByTestId('report-average')).toHaveText('44.4%');
+    // Scope to the seeded date window so pre-existing sandbox meetings do not skew assertions
+    await page.locator('#report-from').fill('2026-01-01');
+    await page.locator('#report-to').fill('2026-03-31');
+
+    await expect(page.getByTestId('report-active-saints')).toHaveText(
+      String(activeSaints),
+    );
+    await expect(page.getByTestId('report-recorded-count')).toHaveText('4');
+    // Headcount meeting (30 total) is excluded from percentage average: (2+1+1)/(3*activeSaints)
+    await expect(page.getByTestId('report-average')).toHaveText(
+      formatPct(4, 3 * activeSaints),
+    );
     await expect(page.getByTestId('reports-unrecorded-note')).toContainText(
       '1 meeting in range is not recorded',
     );
@@ -316,35 +441,80 @@ test('reports summarize recorded meetings, trends, and per-saint history', async
       page.getByTestId('reports-meeting-row-2026-01-20'),
     ).toBeVisible();
     await expect(
+      page.getByTestId('reports-meeting-row-2026-01-25'),
+    ).toContainText('Headcount');
+    await expect(
+      page.getByTestId('reports-meeting-row-2026-01-25'),
+    ).toContainText('N/A');
+    await expect(
       page.getByTestId('reports-meeting-row-2026-03-01'),
     ).toHaveCount(0);
 
-    await expect(page.getByTestId(/^reports-trend-row-/)).toHaveCount(3);
+    await expect(page.getByTestId(/^reports-trend-row-/)).toHaveCount(4);
     const trendRows = await page
       .getByTestId(/^reports-trend-row-/)
       .allTextContents();
     expect(trendRows[0]).toContain('Jan 10, 2026');
+    expect(trendRows[0]).toContain('Named');
     expect(trendRows[1]).toContain('Jan 20, 2026');
-    expect(trendRows[2]).toContain('Feb 14, 2026');
+    expect(trendRows[2]).toContain('Jan 25, 2026');
+    expect(trendRows[2]).toContain('Headcount');
+    expect(trendRows[2]).toContain('12');
+    expect(trendRows[2]).toContain('18');
+    expect(trendRows[2]).toContain('30');
+    expect(trendRows[2]).toContain('N/A');
+    expect(trendRows[3]).toContain('Feb 14, 2026');
 
+    // Named meeting dialog shows brothers, sisters, not-specified, total, percentage, and saint list
     await page
       .getByRole('button', { name: 'View report for Jan 10, 2026' })
       .click();
     const dialog = page.getByRole('dialog', {
       name: 'Meeting on Jan 10, 2026',
     });
+    await expect(dialog.getByTestId('meeting-report-brothers')).toHaveText('1');
+    await expect(dialog.getByTestId('meeting-report-sisters')).toHaveText('1');
+    await expect(dialog.getByTestId('meeting-report-not-specified')).toHaveText(
+      '0',
+    );
+    await expect(dialog.getByTestId('meeting-report-total')).toHaveText('2');
     await expect(
       dialog.getByTestId(`meeting-report-present-${ada}`),
     ).toBeVisible();
     await expect(
-      dialog.getByTestId(`meeting-report-present-${grace}`),
+      dialog.getByTestId(`meeting-report-present-${paul}`),
     ).toBeVisible();
-    await expect(dialog).toContainText('66.7%');
+    await expect(dialog).toContainText(formatPct(2, activeSaints));
     await dialog.getByRole('button', { name: 'Close' }).first().click();
 
+    // Headcount meeting dialog shows brothers, sisters, total, N/A, and NO saint list
+    await page
+      .getByRole('button', { name: 'View report for Jan 25, 2026' })
+      .click();
+    const hcDialog = page.getByRole('dialog', {
+      name: 'Meeting on Jan 25, 2026',
+    });
+    await expect(hcDialog.getByTestId('meeting-report-brothers')).toHaveText(
+      '12',
+    );
+    await expect(hcDialog.getByTestId('meeting-report-sisters')).toHaveText(
+      '18',
+    );
+    await expect(hcDialog.getByTestId('meeting-report-total')).toHaveText('30');
+    await expect(hcDialog.getByTestId('meeting-report-percentage')).toHaveText(
+      'N/A',
+    );
+    await expect(
+      hcDialog.getByTestId('meeting-report-saint-list'),
+    ).toHaveCount(0);
+    await hcDialog.getByRole('button', { name: 'Close' }).first().click();
+
     await selectTypeFilter(page, prayerName);
-    await expect(page.getByTestId('report-recorded-count')).toHaveText('2');
-    await expect(page.getByTestId('report-average')).toHaveText('50.0%');
+    // 2 named + 1 headcount recorded; percentage average excludes headcount -> (2+1)/(2*activeSaints)
+    await expect(page.getByTestId('report-recorded-count')).toHaveText('3');
+    await expect(page.getByTestId('report-average')).toHaveText(
+      formatPct(3, 2 * activeSaints),
+    );
     await expect(
       page.getByTestId('reports-meeting-row-2026-01-20'),
     ).toHaveCount(0);
@@ -352,7 +522,9 @@ test('reports summarize recorded meetings, trends, and per-saint history', async
     await page.locator('#report-from').fill('2026-02-01');
     await page.locator('#report-to').fill('2026-02-28');
     await expect(page.getByTestId('report-recorded-count')).toHaveText('1');
-    await expect(page.getByTestId('report-average')).toHaveText('33.3%');
+    await expect(page.getByTestId('report-average')).toHaveText(
+      formatPct(1, activeSaints),
+    );
     await expect(
       page.getByTestId('reports-meeting-row-2026-01-10'),
     ).toHaveCount(0);
@@ -409,8 +581,10 @@ test('viewer can read reports', async ({ browser }) => {
       await expect(
         viewer.getByRole('heading', { name: 'Reports', level: 1 }),
       ).toBeVisible({ timeout: 30_000 });
+      await viewer.locator('#report-from').fill('2026-01-01');
+      await viewer.locator('#report-to').fill('2026-03-31');
       await expect(viewer.getByTestId('report-recorded-count')).toHaveText(
-        '3',
+        '4',
       );
       await expect(
         viewer.getByTestId('reports-meeting-row-2026-01-10'),

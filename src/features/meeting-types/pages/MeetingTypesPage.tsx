@@ -12,10 +12,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SortableTableHead,
+  type SortDirection,
+  toggleSortDirection,
+} from '@/components/ui/sortable-table-head';
 import { Can } from '@/shared/auth/Can';
 import { DeleteMeetingTypeDialog } from '../components/DeleteMeetingTypeDialog';
 import { MeetingTypeFormDialog } from '../components/MeetingTypeFormDialog';
-import type { MeetingTypeRecord } from '../domain/meetingType';
+import { sortMeetingTypes, type MeetingTypeRecord } from '../domain/meetingType';
 import {
   useMeetingTypes,
   useReactivateMeetingType,
@@ -28,9 +33,15 @@ export function MeetingTypesPage() {
   const retireType = useRetireMeetingType();
   const reactivateType = useReactivateMeetingType();
 
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<MeetingTypeRecord | null>(null);
   const [deleting, setDeleting] = useState<MeetingTypeRecord | null>(null);
+
+  const visibleMeetingTypes = sortMeetingTypes(
+    meetingTypes ?? [],
+    sortDirection,
+  );
 
   function openCreate() {
     setEditing(null);
@@ -95,12 +106,19 @@ export function MeetingTypesPage() {
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
         </div>
-      ) : meetingTypes && meetingTypes.length > 0 ? (
+      ) : visibleMeetingTypes.length > 0 ? (
         <div className="rounded-lg border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
+                <SortableTableHead
+                  direction={sortDirection}
+                  onToggle={() =>
+                    setSortDirection((current) => toggleSortDirection(current))
+                  }
+                >
+                  Name
+                </SortableTableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Status</TableHead>
                 <Can>
@@ -109,7 +127,7 @@ export function MeetingTypesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {meetingTypes.map((meetingType) => (
+              {visibleMeetingTypes.map((meetingType) => (
                 <TableRow
                   key={meetingType.id}
                   data-testid={`meeting-type-row-${meetingType.name}`}

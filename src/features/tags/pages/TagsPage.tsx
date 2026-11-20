@@ -10,18 +10,26 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SortableTableHead,
+  type SortDirection,
+  toggleSortDirection,
+} from '@/components/ui/sortable-table-head';
 import { Can } from '@/shared/auth/Can';
 import { TagBadge } from '../components/TagBadge';
 import { DeleteTagDialog } from '../components/DeleteTagDialog';
 import { TagFormDialog } from '../components/TagFormDialog';
-import type { TagRecord } from '../domain/tag';
+import { sortTags, type TagRecord } from '../domain/tag';
 import { useTags } from '../hooks/useTags';
 
 export function TagsPage() {
   const { data: tags, isLoading, isError, error, refetch } = useTags();
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<TagRecord | null>(null);
   const [deleting, setDeleting] = useState<TagRecord | null>(null);
+
+  const visibleTags = sortTags(tags ?? [], sortDirection);
 
   function openCreate() {
     setEditing(null);
@@ -69,12 +77,19 @@ export function TagsPage() {
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
         </div>
-      ) : tags && tags.length > 0 ? (
+      ) : visibleTags.length > 0 ? (
         <div className="rounded-lg border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Tag</TableHead>
+                <SortableTableHead
+                  direction={sortDirection}
+                  onToggle={() =>
+                    setSortDirection((current) => toggleSortDirection(current))
+                  }
+                >
+                  Tag
+                </SortableTableHead>
                 <TableHead>Color</TableHead>
                 <Can>
                   <TableHead className="text-right">Actions</TableHead>
@@ -82,7 +97,7 @@ export function TagsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tags.map((tag) => (
+              {visibleTags.map((tag) => (
                 <TableRow key={tag.id} data-testid={`tag-row-${tag.name}`}>
                   <TableCell>
                     <TagBadge tag={tag} />

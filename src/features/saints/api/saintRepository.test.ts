@@ -5,6 +5,7 @@ import {
   filterSaints,
   saintGenderLabel,
   saintInputSchema,
+  sortSaints,
   type SaintInput,
   type SaintRecord,
 } from '../domain/saint';
@@ -296,6 +297,56 @@ describe('filterSaints', () => {
 
   it('returns everything for empty filters', () => {
     expect(filterSaints(saints)).toHaveLength(3);
+  });
+});
+
+describe('sortSaints', () => {
+  const alice = saint({
+    id: 'saint-2',
+    firstName: 'Alice',
+    lastName: 'Smith',
+  });
+  const bob = saint({
+    id: 'saint-1',
+    firstName: 'bob',
+    lastName: 'Jones',
+  });
+  const charlie = saint({
+    id: 'saint-3',
+    firstName: 'Charlie',
+    lastName: 'Brown',
+  });
+  const bobCaps = saint({
+    id: 'saint-4',
+    firstName: 'Bob',
+    lastName: 'Jones',
+  });
+
+  it('sorts ascending by displayed full name case-insensitively by default', () => {
+    const sorted = sortSaints([charlie, bob, alice]);
+    expect(sorted.map((s) => s.id)).toEqual(['saint-2', 'saint-1', 'saint-3']);
+  });
+
+  it('sorts descending when direction is desc', () => {
+    const sorted = sortSaints([alice, bob, charlie], 'desc');
+    expect(sorted.map((s) => s.id)).toEqual(['saint-3', 'saint-1', 'saint-2']);
+  });
+
+  it('does not mutate the source array', () => {
+    const list = [charlie, alice];
+    const copy = [...list];
+    sortSaints(list);
+    expect(list).toEqual(copy);
+  });
+
+  it('breaks ties deterministically with exact case and id', () => {
+    const sortedAsc = sortSaints([bobCaps, bob], 'asc');
+    expect(sortedAsc.map((s) => s.id)).toEqual(['saint-1', 'saint-4']);
+
+    const sameName1 = saint({ id: 'saint-10', firstName: 'John', lastName: 'Doe' });
+    const sameName2 = saint({ id: 'saint-05', firstName: 'John', lastName: 'Doe' });
+    const sortedById = sortSaints([sameName1, sameName2], 'desc');
+    expect(sortedById.map((s) => s.id)).toEqual(['saint-05', 'saint-10']);
   });
 });
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compareTextInsensitive, type SortDirection } from '@/shared/lib/sort';
 
 export const meetingTypeInputSchema = z.object({
   name: z
@@ -33,3 +34,26 @@ export function normalizeMeetingTypeDescription(
   const trimmed = description?.trim();
   return trimmed ? trimmed : null;
 }
+
+export function sortMeetingTypes<T extends MeetingTypeRecord>(
+  meetingTypes: readonly T[],
+  direction: SortDirection = 'asc',
+): T[] {
+  const multiplier = direction === 'asc' ? 1 : -1;
+
+  return [...meetingTypes].sort((left, right) => {
+    const byName = compareTextInsensitive(left.name, right.name);
+
+    if (byName !== 0) {
+      return byName * multiplier;
+    }
+
+    const byExact = left.name.localeCompare(right.name);
+    if (byExact !== 0) {
+      return byExact * multiplier;
+    }
+
+    return left.id.localeCompare(right.id);
+  });
+}
+

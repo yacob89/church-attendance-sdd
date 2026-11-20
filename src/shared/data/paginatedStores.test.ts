@@ -101,9 +101,19 @@ describe('paginated Amplify stores (>100 rows)', () => {
     }));
     const listAttendance = paginate(rows, 50);
 
+    const headcounts = Array.from({ length: 115 }, (_, index) => ({
+      meetingId: `hc-${index + 1}`,
+      brothers: 10,
+      sisters: 12,
+      confirmedByName: 'operator@example.com',
+      confirmedAt: '2026-01-10T10:00:00.000Z',
+    }));
+    const listHeadcounts = paginate(headcounts, 50);
+
     const fakeClient = {
       models: {
         Attendance: { list: listAttendance },
+        MeetingHeadcount: { list: listHeadcounts },
       },
     } as unknown as DataClient;
 
@@ -112,9 +122,16 @@ describe('paginated Amplify stores (>100 rows)', () => {
     expect(allForMeetings).toHaveLength(140);
     expect(listAttendance).toHaveBeenCalledTimes(3);
 
+    const allHeadcountsForMeetings = await meetingStore.listAllHeadcounts();
+    expect(allHeadcountsForMeetings).toHaveLength(115);
+    expect(listHeadcounts).toHaveBeenCalledTimes(3);
+
     const reportStore = createAmplifyReportStore(fakeClient);
     const reportAttendance = await reportStore.listAllAttendance();
     expect(reportAttendance).toHaveLength(140);
+
+    const reportHeadcounts = await reportStore.listAllHeadcounts();
+    expect(reportHeadcounts).toHaveLength(115);
 
     const reportRepo = createReportRepository({
       listMeetings: async () => [
@@ -125,8 +142,22 @@ describe('paginated Amplify stores (>100 rows)', () => {
           meetingTypeActive: true,
           date: '2026-01-10',
           notes: null,
+          attendanceMode: 'NAMED',
           recorded: true,
           presentCount: 140,
+          headcount: null,
+        },
+        {
+          id: 'hc-1',
+          meetingTypeId: 'type-1',
+          meetingTypeName: 'Conference',
+          meetingTypeActive: true,
+          date: '2026-01-12',
+          notes: null,
+          attendanceMode: 'HEADCOUNT',
+          recorded: false,
+          presentCount: 0,
+          headcount: null,
         },
       ],
       listSaints: async () =>
@@ -142,10 +173,22 @@ describe('paginated Amplify stores (>100 rows)', () => {
           tags: [],
         })),
       listAllAttendance: () => reportStore.listAllAttendance(),
+      listAllHeadcounts: () => reportStore.listAllHeadcounts(),
     });
 
     const data = await reportRepo.load();
     expect(data.saints).toHaveLength(140);
     expect(data.meetings[0]?.presentSaintIds).toHaveLength(140);
+    expect(data.meetings[0]?.counts).toEqual({
+      brothers: 140,
+      sisters: 0,
+      notSpecified: 0,
+      total: 140,
+    });
+    expect(data.meetings[1]).toMatchObject({
+      recorded: true,
+      presentSaintIds: [],
+      counts: { brothers: 10, sisters: 12, notSpecified: 0, total: 22 },
+    });
   });
 });

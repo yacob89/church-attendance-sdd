@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compareTextInsensitive, type SortDirection } from '@/shared/lib/sort';
 
 export const tagInputSchema = z.object({
   name: z
@@ -37,3 +38,26 @@ export function normalizeTagColor(color: string | undefined): string | null {
   const trimmed = color?.trim();
   return trimmed ? trimmed.toLowerCase() : null;
 }
+
+export function sortTags<T extends TagRecord>(
+  tags: readonly T[],
+  direction: SortDirection = 'asc',
+): T[] {
+  const multiplier = direction === 'asc' ? 1 : -1;
+
+  return [...tags].sort((left, right) => {
+    const byName = compareTextInsensitive(left.name, right.name);
+
+    if (byName !== 0) {
+      return byName * multiplier;
+    }
+
+    const byExact = left.name.localeCompare(right.name);
+    if (byExact !== 0) {
+      return byExact * multiplier;
+    }
+
+    return left.id.localeCompare(right.id);
+  });
+}
+

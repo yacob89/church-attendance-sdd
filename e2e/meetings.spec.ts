@@ -290,3 +290,95 @@ test('viewer can browse meetings without management controls', async ({
     await admin.context.close();
   }
 });
+
+test('user can sort meetings by date descending and ascending', async ({
+  page,
+}) => {
+  const run = Date.now();
+  const typeName = `E2E Sort Type ${run}`;
+  const dateOlder = '2026-05-01';
+  const dateNewer = '2026-05-15';
+
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Dashboard', level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
+
+  const typeId = await createMeetingTypeViaApi(page, typeName);
+  let meetingId1: string | undefined;
+  let meetingId2: string | undefined;
+
+  try {
+    const created1 = await graphql<{ createMeeting: { id: string } }>(
+      page,
+      CREATE_MEETING,
+      { input: { meetingTypeId: typeId, date: dateOlder } },
+    );
+    meetingId1 = created1.data?.createMeeting.id;
+
+    const created2 = await graphql<{ createMeeting: { id: string } }>(
+      page,
+      CREATE_MEETING,
+      { input: { meetingTypeId: typeId, date: dateNewer } },
+    );
+    meetingId2 = created2.data?.createMeeting.id;
+
+    await waitForMeeting(page, typeId);
+
+    await page.goto('/meetings');
+    await expect(
+      page.getByRole('heading', { name: 'Meetings', level: 1 }),
+    ).toBeVisible({ timeout: 30_000 });
+
+    await chooseSelectOption(page, '#meeting-type-filter', typeName);
+
+    const dateHeader = page.getByRole('columnheader', { name: 'Date' });
+    const sortButton = page.getByRole('button', { name: 'Date' });
+    await expect(dateHeader).toHaveAttribute('aria-sort', 'descending');
+
+    const rowOlder = page.getByTestId(`meeting-row-${dateOlder}-${typeName}`);
+    const rowNewer = page.getByTestId(`meeting-row-${dateNewer}-${typeName}`);
+    await expect(rowOlder).toBeVisible();
+    await expect(rowNewer).toBeVisible();
+
+    const getRowOrder = async () => {
+      const idxOlder = await rowOlder.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      const idxNewer = await rowNewer.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      return { idxOlder, idxNewer };
+    };
+
+    // Default descending: newer date first
+    const initial = await getRowOrder();
+    expect(initial.idxNewer).toBeLessThan(initial.idxOlder);
+
+    // Toggle to ascending: older date first
+    await sortButton.click();
+    await expect(dateHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const ascOrder = await getRowOrder();
+    expect(ascOrder.idxOlder).toBeLessThan(ascOrder.idxNewer);
+
+    // Toggle back to descending
+    await sortButton.click();
+    await expect(dateHeader).toHaveAttribute('aria-sort', 'descending');
+
+    const descOrder = await getRowOrder();
+    expect(descOrder.idxNewer).toBeLessThan(descOrder.idxOlder);
+  } finally {
+    if (meetingId1) {
+      await graphql(page, DELETE_MEETING, { input: { id: meetingId1 } }).catch(
+        () => undefined,
+      );
+    }
+    if (meetingId2) {
+      await graphql(page, DELETE_MEETING, { input: { id: meetingId2 } }).catch(
+        () => undefined,
+      );
+    }
+    await cleanupMeetingType(page, typeId);
+  }
+});

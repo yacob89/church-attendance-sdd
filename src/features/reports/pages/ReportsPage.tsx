@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,13 +20,16 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useMeetingTypes } from '@/features/meeting-types/hooks/useMeetingTypes';
-import { formatMeetingDate } from '@/features/meetings/domain/meeting';
+import {
+  attendanceModeLabel,
+  formatMeetingDate,
+} from '@/features/meetings/domain/meeting';
 import { saintFullName } from '@/features/saints/domain/saint';
 import { MeetingReportDialog } from '../components/MeetingReportDialog';
 import {
-  attendancePercentage,
   averageAttendancePercentage,
   buildReport,
+  meetingAttendancePercentage,
   perSaintHistory,
   type ReportMeeting,
 } from '../domain/report';
@@ -92,8 +96,9 @@ export function ReportsPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
         <p className="max-w-prose text-muted-foreground">
-          Attendance percentages use the current active roster. Meetings
-          without recorded attendance are excluded from aggregates.
+          Attendance percentages use the current active roster for named
+          meetings only. Unrecorded and headcount meetings are excluded from
+          percentage aggregates.
         </p>
       </header>
 
@@ -212,53 +217,83 @@ export function ReportsPage() {
             </CardHeader>
             <CardContent>
               {report.recorded.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Present</TableHead>
-                      <TableHead>Active saints</TableHead>
-                      <TableHead>Attendance</TableHead>
-                      <TableHead className="text-right">Details</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.recorded.map((meeting) => (
-                      <TableRow
-                        key={meeting.id}
-                        data-testid={`reports-meeting-row-${meeting.date}`}
-                      >
-                        <TableCell>{formatMeetingDate(meeting.date)}</TableCell>
-                        <TableCell>
-                          {meeting.meetingTypeName ?? 'Unknown type'}
-                        </TableCell>
-                        <TableCell>
-                          {meeting.presentSaintIds.length}
-                        </TableCell>
-                        <TableCell>{report.activeCount}</TableCell>
-                        <TableCell>
-                          {attendancePercentage(
-                            meeting.presentSaintIds.length,
-                            report.activeCount,
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`View report for ${formatMeetingDate(
-                              meeting.date,
-                            )}`}
-                            onClick={() => setViewing(meeting)}
-                          >
-                            View
-                          </Button>
-                        </TableCell>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Meeting reports"
+                  className="overflow-x-auto"
+                >
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Mode</TableHead>
+                        <TableHead>Brothers</TableHead>
+                        <TableHead>Sisters</TableHead>
+                        <TableHead>Total</TableHead>
+                        <TableHead>Active saints</TableHead>
+                        <TableHead>Attendance</TableHead>
+                        <TableHead className="text-right">Details</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {report.recorded.map((meeting) => {
+                        const isHeadcount =
+                          meeting.attendanceMode === 'HEADCOUNT';
+
+                        return (
+                          <TableRow
+                            key={meeting.id}
+                            data-testid={`reports-meeting-row-${meeting.date}`}
+                          >
+                            <TableCell>
+                              {formatMeetingDate(meeting.date)}
+                            </TableCell>
+                            <TableCell>
+                              {meeting.meetingTypeName ?? 'Unknown type'}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline">
+                                {attendanceModeLabel(meeting.attendanceMode)}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {meeting.counts.brothers}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {meeting.counts.sisters}
+                            </TableCell>
+                            <TableCell className="font-medium tabular-nums">
+                              {meeting.counts.total}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {isHeadcount ? '—' : report.activeCount}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {meetingAttendancePercentage(
+                                meeting,
+                                report.activeCount,
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`View report for ${formatMeetingDate(
+                                  meeting.date,
+                                )}`}
+                                onClick={() => setViewing(meeting)}
+                              >
+                                View
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
               ) : (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   No recorded meetings match the current filters.
@@ -273,29 +308,54 @@ export function ReportsPage() {
             </CardHeader>
             <CardContent>
               {report.trend.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Present</TableHead>
-                      <TableHead>Attendance</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.trend.map((row) => (
-                      <TableRow
-                        key={row.id}
-                        data-testid={`reports-trend-row-${row.date}`}
-                      >
-                        <TableCell>{formatMeetingDate(row.date)}</TableCell>
-                        <TableCell>{row.meetingTypeName}</TableCell>
-                        <TableCell>{row.presentCount}</TableCell>
-                        <TableCell>{row.percentage}</TableCell>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Attendance trend"
+                  className="overflow-x-auto"
+                >
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Mode</TableHead>
+                        <TableHead>Brothers</TableHead>
+                        <TableHead>Sisters</TableHead>
+                        <TableHead>Total</TableHead>
+                        <TableHead>Attendance</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {report.trend.map((row) => (
+                        <TableRow
+                          key={row.id}
+                          data-testid={`reports-trend-row-${row.date}`}
+                        >
+                          <TableCell>{formatMeetingDate(row.date)}</TableCell>
+                          <TableCell>{row.meetingTypeName}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline">
+                              {attendanceModeLabel(row.mode)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {row.brothers}
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {row.sisters}
+                          </TableCell>
+                          <TableCell className="font-medium tabular-nums">
+                            {row.total}
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {row.percentage}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               ) : (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   No recorded meetings in this range.

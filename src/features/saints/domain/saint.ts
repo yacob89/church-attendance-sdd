@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compareTextInsensitive, type SortDirection } from '@/shared/lib/sort';
 import type { TagRecord } from '../../tags/domain/tag';
 
 export const SAINT_GENDERS = ['MALE', 'FEMALE'] as const;
@@ -135,3 +136,28 @@ export function filterSaints(
     );
   });
 }
+
+export function sortSaints<T extends SaintRecord>(
+  saints: readonly T[],
+  direction: SortDirection = 'asc',
+): T[] {
+  const multiplier = direction === 'asc' ? 1 : -1;
+
+  return [...saints].sort((left, right) => {
+    const leftName = saintFullName(left);
+    const rightName = saintFullName(right);
+    const byName = compareTextInsensitive(leftName, rightName);
+
+    if (byName !== 0) {
+      return byName * multiplier;
+    }
+
+    const byExact = leftName.localeCompare(rightName);
+    if (byExact !== 0) {
+      return byExact * multiplier;
+    }
+
+    return left.id.localeCompare(right.id);
+  });
+}
+

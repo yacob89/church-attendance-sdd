@@ -1,12 +1,17 @@
 import { getDataClient } from '@/shared/data/client';
 import { unwrap } from '@/shared/data/errors';
 import { listAll } from '@/shared/data/listAll';
+import {
+  normalizeAttendanceMode,
+  type AttendanceMode,
+} from '../domain/meeting';
 
 export type MeetingBase = {
   id: string;
   meetingTypeId: string;
   date: string;
   notes: string | null;
+  attendanceMode: AttendanceMode;
 };
 
 export type MeetingTypeLookup = {
@@ -15,11 +20,20 @@ export type MeetingTypeLookup = {
   isActive: boolean;
 };
 
+export type MeetingHeadcountLookup = {
+  meetingId: string;
+  brothers: number;
+  sisters: number;
+  confirmedByName: string;
+  confirmedAt: string;
+};
+
 type MeetingRow = {
   id: string;
   meetingTypeId: string;
   date: string;
   notes?: string | null;
+  attendanceMode?: AttendanceMode | null;
 };
 
 type MeetingTypeRow = {
@@ -28,12 +42,21 @@ type MeetingTypeRow = {
   isActive?: boolean | null;
 };
 
+type MeetingHeadcountRow = {
+  meetingId: string;
+  brothers: number;
+  sisters: number;
+  confirmedByName: string;
+  confirmedAt: string;
+};
+
 function toBase(row: MeetingRow): MeetingBase {
   return {
     id: row.id,
     meetingTypeId: row.meetingTypeId,
     date: row.date,
     notes: row.notes ?? null,
+    attendanceMode: normalizeAttendanceMode(row.attendanceMode),
   };
 }
 
@@ -45,6 +68,16 @@ function toLookup(row: MeetingTypeRow): MeetingTypeLookup {
   };
 }
 
+function toHeadcountLookup(row: MeetingHeadcountRow): MeetingHeadcountLookup {
+  return {
+    meetingId: row.meetingId,
+    brothers: row.brothers,
+    sisters: row.sisters,
+    confirmedByName: row.confirmedByName,
+    confirmedAt: row.confirmedAt,
+  };
+}
+
 export interface MeetingStore {
   list(): Promise<MeetingBase[]>;
   find(id: string): Promise<MeetingBase | undefined>;
@@ -52,10 +85,16 @@ export interface MeetingStore {
     meetingTypeId: string;
     date: string;
     notes: string | null;
+    attendanceMode: AttendanceMode;
   }): Promise<MeetingBase>;
   update(
     id: string,
-    data: { meetingTypeId: string; date: string; notes: string | null },
+    data: {
+      meetingTypeId: string;
+      date: string;
+      notes: string | null;
+      attendanceMode: AttendanceMode;
+    },
   ): Promise<MeetingBase>;
   delete(id: string): Promise<void>;
   listMeetingTypes(): Promise<MeetingTypeLookup[]>;
@@ -63,6 +102,9 @@ export interface MeetingStore {
   listAttendance(meetingId: string): Promise<{ id: string; saintId: string }[]>;
   listAllAttendance(): Promise<{ meetingId: string; saintId: string }[]>;
   deleteAttendance(id: string): Promise<void>;
+  findHeadcount(meetingId: string): Promise<MeetingHeadcountLookup | undefined>;
+  listAllHeadcounts(): Promise<MeetingHeadcountLookup[]>;
+  deleteHeadcount(meetingId: string): Promise<void>;
 }
 
 export function createAmplifyMeetingStore(
@@ -134,6 +176,28 @@ export function createAmplifyMeetingStore(
 
     async deleteAttendance(id) {
       const result = await client.models.Attendance.delete({ id });
+      if (result.errors?.length) {
+        unwrap(result);
+      }
+    },
+
+    async findHeadcount(meetingId) {
+      const result = await client.models.MeetingHeadcount.get({ meetingId });
+      if (result.errors?.length) {
+        unwrap(result);
+      }
+      return result.data ? toHeadcountLookup(result.data) : undefined;
+    },
+
+    async listAllHeadcounts() {
+      const rows = await listAll((nextToken) =>
+        client.models.MeetingHeadcount.list({ nextToken }),
+      );
+      return rows.map(toHeadcountLookup);
+    },
+
+    async deleteHeadcount(meetingId) {
+      const result = await client.models.MeetingHeadcount.delete({ meetingId });
       if (result.errors?.length) {
         unwrap(result);
       }

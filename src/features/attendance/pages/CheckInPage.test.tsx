@@ -8,18 +8,24 @@ import type { MeetingRecord } from '@/features/meetings/domain/meeting';
 import type { SaintRecord } from '@/features/saints/domain/saint';
 import type { TagRecord } from '@/features/tags/domain/tag';
 import { CLEAR_SEARCH_PREF_KEY } from '../sync/preferences';
+import type { HeadcountRecord } from '../domain/headcount';
+import type { HeadcountChangeEvent } from '../sync/headcountRealtime';
 import { CheckInPage } from './CheckInPage';
 
-const mockMeeting: MeetingRecord = {
+const defaultNamedMeeting: MeetingRecord = {
   id: 'meeting-1',
   meetingTypeId: 'type-1',
   meetingTypeName: 'Lord’s Table',
   meetingTypeActive: true,
   date: '2026-04-05',
   notes: null,
+  attendanceMode: 'NAMED',
   recorded: false,
   presentCount: 0,
+  headcount: null,
 };
+
+let currentMeeting: MeetingRecord = defaultNamedMeeting;
 
 const mockSaints: SaintRecord[] = [
   {
@@ -78,20 +84,33 @@ const mockAttendanceRepo = {
   unmark: vi.fn(),
 };
 
+const mockHeadcountRepo = {
+  get: vi.fn(),
+  confirm: vi.fn(),
+};
+
+let headcountSubListener: ((event: HeadcountChangeEvent) => void) | undefined;
+
 const mockSaintCreate = vi.fn();
 
 vi.mock('aws-amplify/auth', () => ({
   fetchAuthSession: vi.fn(),
 }));
 
-vi.mock('@/features/meetings/hooks/useMeetings', () => ({
-  useMeeting: () => ({
-    data: mockMeeting,
-    isLoading: false,
-    isError: false,
-    error: null,
-  }),
-}));
+vi.mock('@/features/meetings/hooks/useMeetings', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/features/meetings/hooks/useMeetings')
+  >('@/features/meetings/hooks/useMeetings');
+  return {
+    ...actual,
+    useMeeting: () => ({
+      data: currentMeeting,
+      isLoading: false,
+      isError: false,
+      error: null,
+    }),
+  };
+});
 
 vi.mock('@/features/saints/hooks/useSaints', async () => {
   const actual = await vi.importActual<
@@ -125,6 +144,10 @@ vi.mock('../api', () => ({
     mark: (...args: unknown[]) => mockAttendanceRepo.mark(...args),
     unmark: (...args: unknown[]) => mockAttendanceRepo.unmark(...args),
   },
+  headcountRepository: {
+    get: (...args: unknown[]) => mockHeadcountRepo.get(...args),
+    confirm: (...args: unknown[]) => mockHeadcountRepo.confirm(...args),
+  },
 }));
 
 vi.mock('../sync/realtimeSync', async () => {
@@ -135,6 +158,26 @@ vi.mock('../sync/realtimeSync', async () => {
     ...actual,
     createAmplifyAttendanceSubscriptionSource: () => ({
       subscribe: () => () => undefined,
+    }),
+  };
+});
+
+vi.mock('../sync/headcountRealtime', async () => {
+  const actual = await vi.importActual<
+    typeof import('../sync/headcountRealtime')
+  >('../sync/headcountRealtime');
+  return {
+    ...actual,
+    createAmplifyHeadcountSubscriptionSource: () => ({
+      subscribe: (
+        _meetingId: string,
+        onEvent: (event: HeadcountChangeEvent) => void,
+      ) => {
+        headcountSubListener = onEvent;
+        return () => {
+          headcountSubListener = undefined;
+        };
+      },
     }),
   };
 });
@@ -167,9 +210,13 @@ function renderCheckIn() {
 describe('CheckInPage', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    currentMeeting = defaultNamedMeeting;
+    headcountSubListener = undefined;
     mockAttendanceRepo.getForMeeting.mockReset();
     mockAttendanceRepo.mark.mockReset();
     mockAttendanceRepo.unmark.mockReset();
+    mockHeadcountRepo.get.mockReset();
+    mockHeadcountRepo.confirm.mockReset();
     mockSaintCreate.mockReset();
 
     mockAttendanceRepo.getForMeeting.mockResolvedValue({
@@ -179,6 +226,7 @@ describe('CheckInPage', () => {
     });
     mockAttendanceRepo.mark.mockResolvedValue(undefined);
     mockAttendanceRepo.unmark.mockResolvedValue(undefined);
+    mockHeadcountRepo.get.mockResolvedValue(undefined);
     setRole(['OPERATOR']);
   });
 
@@ -327,5 +375,148 @@ describe('CheckInPage', () => {
     await user.type(search, 'Paul');
     await user.click(screen.getByTestId('checkin-row-Paul Tarsus'));
     expect(search).toHaveValue('Paul');
+  });
+
+  describe('headcount mode', () => {
+    const headcountMeeting: MeetingRecord = {
+      ...defaultNamedMeeting,
+      attendanceMode: 'HEADCOUNT',
+    };
+
+    beforeEach(() => {
+      currentMeeting = headcountMeeting;
+    });
+
+    it('renders two numeric-keypad fields with no saint list, shows unconfirmed state, validates invalid inputs, and confirms headcount', async () => {
+      const user = userEvent.setup();
+      const confirmedRecord: HeadcountRecord = {
+        meetingId: 'meeting-1',
+        brothers: 32,
+        sisters: 41,
+        total: 73,
+        confirmedByName: 'operator@example.com',
+        confirmedAt: '2026-04-05T10:30:00.000Z',
+      };
+      mockHeadcountRepo.confirm.mockResolvedValue(confirmedRecord);
+
+      renderCheckIn();
+
+      const brothersInput = await screen.findByTestId(
+        'headcount-brothers-input',
+      );
+      const sistersInput = screen.getByTestId('headcount-sisters-input');
+      const confirmBtn = screen.getByTestId('confirm-headcount');
+
+      // Numeric keypad attributes and no saint list or marking UI
+      expect(brothersInput).toHaveAttribute('inputmode', 'numeric');
+      expect(sistersInput).toHaveAttribute('inputmode', 'numeric');
+      expect(screen.queryByTestId('checkin-search')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('checkin-saint-list'),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('add-visitor-button'),
+      ).not.toBeInTheDocument();
+
+      // Clear unconfirmed state and disabled confirm when empty
+      expect(
+        screen.getByTestId('headcount-unconfirmed-state'),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('headcount-draft-status')).toHaveTextContent(
+        'Not yet confirmed',
+      );
+      expect(confirmBtn).toBeDisabled();
+
+      // Invalid values disable confirm and identify invalid fields
+      await user.type(brothersInput, '-2');
+      await user.type(sistersInput, '4.5');
+      expect(brothersInput).toHaveAttribute('aria-invalid', 'true');
+      expect(sistersInput).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByText('Must be 0 or more.')).toBeInTheDocument();
+      expect(
+        screen.getByText('Enter a whole number without decimals.'),
+      ).toBeInTheDocument();
+      expect(confirmBtn).toBeDisabled();
+
+      await user.clear(brothersInput);
+      await user.type(brothersInput, 'abc');
+      expect(
+        screen.getByText('Enter a whole number using digits only.'),
+      ).toBeInTheDocument();
+      expect(confirmBtn).toBeDisabled();
+
+      // Valid input enables confirm and shows derived entry total
+      await user.clear(brothersInput);
+      await user.type(brothersInput, '32');
+      await user.clear(sistersInput);
+      await user.type(sistersInput, '41');
+      expect(screen.getByTestId('headcount-entry-total')).toHaveTextContent(
+        '73',
+      );
+      expect(confirmBtn).toBeEnabled();
+
+      // Confirm saves and shows confirmed values + attribution, then disables Confirm
+      await user.click(confirmBtn);
+      expect(mockHeadcountRepo.confirm).toHaveBeenCalledWith('meeting-1', {
+        brothers: 32,
+        sisters: 41,
+      });
+
+      expect(await screen.findByTestId('confirmed-brothers')).toHaveTextContent(
+        '32',
+      );
+      expect(screen.getByTestId('confirmed-sisters')).toHaveTextContent('41');
+      expect(screen.getByTestId('confirmed-total')).toHaveTextContent('73');
+      expect(screen.getByTestId('headcount-attribution')).toHaveTextContent(
+        'operator@example.com',
+      );
+      expect(confirmBtn).toBeDisabled();
+      expect(
+        screen.getByTestId('headcount-nothing-to-confirm'),
+      ).toBeInTheDocument();
+
+      // Editing without confirming leaves confirmed values untouched
+      await user.clear(sistersInput);
+      await user.type(sistersInput, '45');
+      expect(screen.getByTestId('confirmed-sisters')).toHaveTextContent('41');
+      expect(screen.getByTestId('headcount-draft-status')).toHaveTextContent(
+        'Not yet confirmed',
+      );
+      expect(confirmBtn).toBeEnabled();
+
+      // Live update from another user updates confirmed section without overwriting local draft
+      await act(async () => {
+        headcountSubListener?.({
+          type: 'upsert',
+          headcount: {
+            meetingId: 'meeting-1',
+            brothers: 50,
+            sisters: 60,
+            total: 110,
+            confirmedByName: 'admin@example.com',
+            confirmedAt: '2026-04-05T10:35:00.000Z',
+          },
+        });
+      });
+
+      expect(screen.getByTestId('confirmed-total')).toHaveTextContent('110');
+      expect(screen.getByTestId('headcount-attribution')).toHaveTextContent(
+        'admin@example.com',
+      );
+      expect(brothersInput).toHaveValue('32');
+      expect(sistersInput).toHaveValue('45');
+    });
+
+    it('denies access to VIEWER on headcount check-in route', async () => {
+      setRole(['VIEWER']);
+      renderCheckIn();
+
+      expect(
+        await screen.findByRole('heading', { name: 'Check-in not available' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('headcount-brothers-input'),
+      ).not.toBeInTheDocument();
+    });
   });
 });

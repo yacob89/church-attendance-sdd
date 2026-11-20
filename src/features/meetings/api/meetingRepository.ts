@@ -2,14 +2,21 @@ import { RepositoryError } from '@/shared/data/errors';
 import {
   meetingInputSchema,
   normalizeMeetingNotes,
+  sortMeetings,
+  type MeetingHeadcountSummary,
   type MeetingInput,
   type MeetingRecord,
+  type ParsedMeetingInput,
 } from '../domain/meeting';
 import type {
   MeetingBase,
+  MeetingHeadcountLookup,
   MeetingStore,
   MeetingTypeLookup,
 } from './meetingStore';
+
+export const MODE_CHANGE_BLOCKED_MESSAGE =
+  'Attendance mode cannot be changed while attendance is recorded. Clear the recorded attendance first.';
 
 export interface MeetingRepository {
   list(): Promise<MeetingRecord[]>;
@@ -19,7 +26,7 @@ export interface MeetingRepository {
   remove(id: string): Promise<void>;
 }
 
-function validate(input: MeetingInput): MeetingInput {
+function validate(input: MeetingInput): ParsedMeetingInput {
   const result = meetingInputSchema.safeParse(input);
 
   if (!result.success) {
@@ -31,17 +38,40 @@ function validate(input: MeetingInput): MeetingInput {
   return result.data;
 }
 
+function toHeadcountSummary(
+  headcount: MeetingHeadcountLookup | undefined,
+): MeetingHeadcountSummary | null {
+  if (!headcount) {
+    return null;
+  }
+
+  return {
+    brothers: headcount.brothers,
+    sisters: headcount.sisters,
+    total: headcount.brothers + headcount.sisters,
+    confirmedByName: headcount.confirmedByName,
+    confirmedAt: headcount.confirmedAt,
+  };
+}
+
 function toRecord(
   base: MeetingBase,
   meetingType: MeetingTypeLookup | undefined,
-  presentCount: number,
+  namedPresentCount: number,
+  headcount: MeetingHeadcountLookup | undefined,
 ): MeetingRecord {
+  const headcountSummary = toHeadcountSummary(headcount);
+  const isHeadcount = base.attendanceMode === 'HEADCOUNT';
+
   return {
     ...base,
     meetingTypeName: meetingType?.name ?? null,
     meetingTypeActive: meetingType?.isActive ?? false,
-    recorded: presentCount > 0,
-    presentCount,
+    recorded: isHeadcount ? headcountSummary !== null : namedPresentCount > 0,
+    presentCount: isHeadcount
+      ? (headcountSummary?.total ?? 0)
+      : namedPresentCount,
+    headcount: isHeadcount ? headcountSummary : null,
   };
 }
 
@@ -51,13 +81,17 @@ function uniqueSaintCount(rows: { saintId: string }[]): number {
 
 export function createMeetingRepository(store: MeetingStore): MeetingRepository {
   async function listAll(): Promise<MeetingRecord[]> {
-    const [meetings, types, attendance] = await Promise.all([
+    const [meetings, types, attendance, headcounts] = await Promise.all([
       store.list(),
       store.listMeetingTypes(),
       store.listAllAttendance(),
+      store.listAllHeadcounts(),
     ]);
 
     const typesById = new Map(types.map((type) => [type.id, type]));
+    const headcountsByMeeting = new Map(
+      headcounts.map((row) => [row.meetingId, row]),
+    );
     const saintsByMeeting = new Map<string, Set<string>>();
 
     for (const row of attendance) {
@@ -66,15 +100,16 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
       saintsByMeeting.set(row.meetingId, current);
     }
 
-    return meetings
-      .map((meeting) =>
-        toRecord(
-          meeting,
-          typesById.get(meeting.meetingTypeId),
-          saintsByMeeting.get(meeting.id)?.size ?? 0,
-        ),
-      )
-      .sort((left, right) => right.date.localeCompare(left.date));
+    const records = meetings.map((meeting) =>
+      toRecord(
+        meeting,
+        typesById.get(meeting.meetingTypeId),
+        saintsByMeeting.get(meeting.id)?.size ?? 0,
+        headcountsByMeeting.get(meeting.id),
+      ),
+    );
+
+    return sortMeetings(records, 'desc');
   }
 
   async function getOne(id: string): Promise<MeetingRecord | undefined> {
@@ -84,12 +119,18 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
       return undefined;
     }
 
-    const [meetingType, attendance] = await Promise.all([
+    const [meetingType, attendance, headcount] = await Promise.all([
       store.findMeetingType(meeting.meetingTypeId),
       store.listAttendance(id),
+      store.findHeadcount(id),
     ]);
 
-    return toRecord(meeting, meetingType, uniqueSaintCount(attendance));
+    return toRecord(
+      meeting,
+      meetingType,
+      uniqueSaintCount(attendance),
+      headcount,
+    );
   }
 
   async function assertActiveType(typeId: string) {
@@ -120,9 +161,10 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
         meetingTypeId: parsed.meetingTypeId,
         date: parsed.date,
         notes: normalizeMeetingNotes(parsed.notes),
+        attendanceMode: parsed.attendanceMode,
       });
 
-      return toRecord(created, meetingType, 0);
+      return toRecord(created, meetingType, 0, undefined);
     },
 
     async update(id, input) {
@@ -134,25 +176,45 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
       }
 
       const meetingType = await assertActiveType(parsed.meetingTypeId);
+      const [attendance, headcount] = await Promise.all([
+        store.listAttendance(id),
+        store.findHeadcount(id),
+      ]);
+
+      if (
+        parsed.attendanceMode !== current.attendanceMode &&
+        (attendance.length > 0 || headcount !== undefined)
+      ) {
+        throw new RepositoryError(MODE_CHANGE_BLOCKED_MESSAGE);
+      }
 
       const updated = await store.update(id, {
         meetingTypeId: parsed.meetingTypeId,
         date: parsed.date,
         notes: normalizeMeetingNotes(parsed.notes),
+        attendanceMode: parsed.attendanceMode,
       });
 
       return toRecord(
         updated,
         meetingType,
-        uniqueSaintCount(await store.listAttendance(id)),
+        uniqueSaintCount(attendance),
+        headcount,
       );
     },
 
     async remove(id) {
-      const attendance = await store.listAttendance(id);
+      const [attendance, headcount] = await Promise.all([
+        store.listAttendance(id),
+        store.findHeadcount(id),
+      ]);
 
       for (const row of [...attendance]) {
         await store.deleteAttendance(row.id);
+      }
+
+      if (headcount) {
+        await store.deleteHeadcount(id);
       }
 
       await store.delete(id);

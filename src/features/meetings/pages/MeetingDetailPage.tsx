@@ -1,3 +1,4 @@
+import { format, parseISO } from 'date-fns';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
@@ -13,8 +14,16 @@ import { Can } from '@/shared/auth/Can';
 import { ROLES } from '@/shared/auth/roles';
 import { DeleteMeetingDialog } from '../components/DeleteMeetingDialog';
 import { MeetingFormDialog } from '../components/MeetingFormDialog';
-import { formatMeetingDate } from '../domain/meeting';
+import { attendanceModeLabel, formatMeetingDate } from '../domain/meeting';
 import { useMeeting } from '../hooks/useMeetings';
+
+function formatConfirmedAt(iso: string): string {
+  try {
+    return format(parseISO(iso), 'PPp');
+  } catch {
+    return iso;
+  }
+}
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
@@ -30,11 +39,12 @@ export function MeetingDetailPage() {
   const navigate = useNavigate();
   const { data: meeting, isLoading, isError, error } = useMeeting(id);
   const { data: meetingTypes = [] } = useMeetingTypes();
+  const isHeadcount = meeting?.attendanceMode === 'HEADCOUNT';
   const { data: saints = [] } = useSaints();
   const {
     data: attendanceSnapshot,
     isLoading: attendanceLoading,
-  } = useAttendance(meeting?.id);
+  } = useAttendance(meeting && !isHeadcount ? meeting.id : undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -66,11 +76,16 @@ export function MeetingDetailPage() {
   }
 
   const dateLabel = formatMeetingDate(meeting.date);
-  const presentSaints = (attendanceSnapshot?.presentSaintIds ?? [])
-    .map((saintId) => saints.find((saint) => saint.id === saintId))
-    .filter((saint): saint is SaintRecord => Boolean(saint));
+  const presentSaints = isHeadcount
+    ? []
+    : (attendanceSnapshot?.presentSaintIds ?? [])
+        .map((saintId) => saints.find((saint) => saint.id === saintId))
+        .filter((saint): saint is SaintRecord => Boolean(saint));
   const presentCount = presentSaints.length;
-  const recorded = attendanceSnapshot?.recorded ?? presentCount > 0;
+  const recorded = isHeadcount
+    ? meeting.recorded
+    : (attendanceSnapshot?.recorded ?? presentCount > 0);
+  const headcount = meeting.headcount;
 
   return (
     <section className="space-y-6">
@@ -86,8 +101,11 @@ export function MeetingDetailPage() {
             <h1 className="text-2xl font-semibold tracking-tight">
               Meeting on {dateLabel}
             </h1>
-            <Badge variant={meeting.recorded ? 'secondary' : 'outline'}>
-              {meeting.recorded ? 'Attendance recorded' : 'Not recorded'}
+            <Badge variant="outline">
+              {attendanceModeLabel(meeting.attendanceMode)}
+            </Badge>
+            <Badge variant={recorded ? 'secondary' : 'outline'}>
+              {recorded ? 'Attendance recorded' : 'Not recorded'}
             </Badge>
           </div>
         </div>
@@ -117,10 +135,14 @@ export function MeetingDetailPage() {
               }`}
             />
             <DetailRow label="Date" value={dateLabel} />
+            <DetailRow
+              label="Mode"
+              value={attendanceModeLabel(meeting.attendanceMode)}
+            />
             <DetailRow label="Notes" value={meeting.notes ?? '—'} />
             <DetailRow
               label="Attendance"
-              value={meeting.recorded ? 'Recorded' : 'Not recorded'}
+              value={recorded ? 'Recorded' : 'Not recorded'}
             />
           </dl>
         </CardContent>
@@ -137,13 +159,69 @@ export function MeetingDetailPage() {
               size="sm"
             >
               <Link to={`/meetings/${meeting.id}/check-in`}>
-                {recorded ? 'Open check-in' : 'Start check-in'}
+                {isHeadcount
+                  ? recorded
+                    ? 'Update headcount'
+                    : 'Record headcount'
+                  : recorded
+                    ? 'Open check-in'
+                    : 'Start check-in'}
               </Link>
             </Button>
           </Can>
         </CardHeader>
         <CardContent className="space-y-3">
-          {attendanceLoading ? (
+          {isHeadcount ? (
+            <>
+              <p data-testid="attendance-status" className="text-sm">
+                {recorded && headcount
+                  ? `Recorded · ${headcount.total} total`
+                  : 'Not recorded'}
+              </p>
+
+              {headcount ? (
+                <div className="space-y-3" data-testid="detail-headcount-summary">
+                  <dl className="grid max-w-md grid-cols-3 gap-3 text-sm">
+                    <div className="rounded-md border p-3">
+                      <dt className="text-muted-foreground">Brothers</dt>
+                      <dd
+                        data-testid="detail-headcount-brothers"
+                        className="mt-1 text-xl font-semibold tabular-nums"
+                      >
+                        {headcount.brothers}
+                      </dd>
+                    </div>
+                    <div className="rounded-md border p-3">
+                      <dt className="text-muted-foreground">Sisters</dt>
+                      <dd
+                        data-testid="detail-headcount-sisters"
+                        className="mt-1 text-xl font-semibold tabular-nums"
+                      >
+                        {headcount.sisters}
+                      </dd>
+                    </div>
+                    <div className="rounded-md border p-3">
+                      <dt className="text-muted-foreground">Total</dt>
+                      <dd
+                        data-testid="detail-headcount-total"
+                        className="mt-1 text-xl font-semibold tabular-nums"
+                      >
+                        {headcount.total}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-xs text-muted-foreground">
+                    Confirmed by {headcount.confirmedByName} on{' '}
+                    {formatConfirmedAt(headcount.confirmedAt)}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No headcount confirmed yet.
+                </p>
+              )}
+            </>
+          ) : attendanceLoading ? (
             <p className="text-sm text-muted-foreground">
               Loading attendance…
             </p>

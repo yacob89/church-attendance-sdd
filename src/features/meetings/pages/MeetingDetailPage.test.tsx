@@ -8,16 +8,20 @@ import type { SaintRecord } from '@/features/saints/domain/saint';
 import type { MeetingRecord } from '../domain/meeting';
 import { MeetingDetailPage } from './MeetingDetailPage';
 
-const mockMeeting: MeetingRecord = {
+const namedMeeting: MeetingRecord = {
   id: 'meeting-1',
   meetingTypeId: 'type-1',
   meetingTypeName: 'Prayer',
   meetingTypeActive: true,
   date: '2026-04-05',
   notes: 'Evening gathering',
+  attendanceMode: 'NAMED',
   recorded: true,
   presentCount: 1,
+  headcount: null,
 };
+
+let currentMeeting: MeetingRecord = namedMeeting;
 
 const mockSnapshot: AttendanceSnapshot = {
   meetingId: 'meeting-1',
@@ -45,7 +49,7 @@ vi.mock('aws-amplify/auth', () => ({
 
 vi.mock('../hooks/useMeetings', () => ({
   useMeeting: () => ({
-    data: mockMeeting,
+    data: currentMeeting,
     isLoading: false,
     isError: false,
     error: null,
@@ -89,8 +93,9 @@ function renderDetailForRole(groups: string[]) {
   );
 }
 
-describe('MeetingDetailPage roles', () => {
+describe('MeetingDetailPage roles and modes', () => {
   beforeEach(() => {
+    currentMeeting = namedMeeting;
     fetchAuthSessionMock.mockReset();
   });
 
@@ -130,5 +135,86 @@ describe('MeetingDetailPage roles', () => {
     expect(
       screen.queryByRole('button', { name: 'Delete' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('shows brothers, sisters, total, and no saint list for a recorded headcount meeting', async () => {
+    currentMeeting = {
+      ...namedMeeting,
+      attendanceMode: 'HEADCOUNT',
+      recorded: true,
+      presentCount: 75,
+      headcount: {
+        brothers: 34,
+        sisters: 41,
+        total: 75,
+        confirmedByName: 'operator@example.com',
+        confirmedAt: '2026-04-05T11:00:00.000Z',
+      },
+    };
+
+    renderDetailForRole(['VIEWER']);
+
+    expect(await screen.findByTestId('attendance-status')).toHaveTextContent(
+      'Recorded · 75 total',
+    );
+    expect(screen.getByTestId('detail-headcount-brothers')).toHaveTextContent(
+      '34',
+    );
+    expect(screen.getByTestId('detail-headcount-sisters')).toHaveTextContent(
+      '41',
+    );
+    expect(screen.getByTestId('detail-headcount-total')).toHaveTextContent(
+      '75',
+    );
+    expect(screen.getByText(/operator@example\.com/)).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('attendance-present-list'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('open-check-in')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Edit' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows check-in link for OPERATOR on an unrecorded headcount meeting and supports confirmed zero', async () => {
+    currentMeeting = {
+      ...namedMeeting,
+      attendanceMode: 'HEADCOUNT',
+      recorded: false,
+      presentCount: 0,
+      headcount: null,
+    };
+
+    const { unmount } = renderDetailForRole(['OPERATOR']);
+
+    const checkInLink = await screen.findByTestId('open-check-in');
+    expect(checkInLink).toHaveTextContent('Record headcount');
+    expect(screen.getByTestId('attendance-status')).toHaveTextContent(
+      'Not recorded',
+    );
+    expect(
+      screen.queryByTestId('attendance-present-list'),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    currentMeeting = {
+      ...namedMeeting,
+      attendanceMode: 'HEADCOUNT',
+      recorded: true,
+      presentCount: 0,
+      headcount: {
+        brothers: 0,
+        sisters: 0,
+        total: 0,
+        confirmedByName: 'operator@example.com',
+        confirmedAt: '2026-04-05T11:00:00.000Z',
+      },
+    };
+
+    renderDetailForRole(['ADMIN']);
+    expect(await screen.findByTestId('attendance-status')).toHaveTextContent(
+      'Recorded · 0 total',
+    );
+    expect(screen.getByTestId('detail-headcount-total')).toHaveTextContent('0');
   });
 });

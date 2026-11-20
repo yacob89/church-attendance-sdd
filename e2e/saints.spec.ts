@@ -381,3 +381,68 @@ test('viewer can browse saints without management controls', async ({ browser })
     await admin.context.close();
   }
 });
+
+test('user can sort saints by displayed name ascending and descending', async ({
+  page,
+}) => {
+  const run = Date.now();
+  const saintA = `Aaron Sort ${run}`;
+  const saintZ = `Zoe Sort ${run}`;
+
+  try {
+    await createSaint(page, {
+      firstName: 'Aaron',
+      lastName: `Sort ${run}`,
+      gender: 'Brother',
+    });
+    await createSaint(page, {
+      firstName: 'Zoe',
+      lastName: `Sort ${run}`,
+      gender: 'Sister',
+    });
+
+    await page.goto('/saints');
+    await expect(
+      page.getByRole('heading', { name: 'Saints', level: 1 }),
+    ).toBeVisible({ timeout: 30_000 });
+
+    const nameHeader = page.getByRole('columnheader', { name: 'Name' });
+    const sortButton = page.getByRole('button', { name: 'Name' });
+    await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const rowA = page.getByTestId(`saint-row-${saintA}`);
+    const rowZ = page.getByTestId(`saint-row-${saintZ}`);
+    await expect(rowA).toBeVisible();
+    await expect(rowZ).toBeVisible();
+
+    const getRowOrder = async () => {
+      const idxA = await rowA.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      const idxZ = await rowZ.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      return { idxA, idxZ };
+    };
+
+    const initial = await getRowOrder();
+    expect(initial.idxA).toBeLessThan(initial.idxZ);
+
+    // Toggle to descending
+    await sortButton.click();
+    await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
+
+    const descOrder = await getRowOrder();
+    expect(descOrder.idxZ).toBeLessThan(descOrder.idxA);
+
+    // Toggle back to ascending
+    await sortButton.click();
+    await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const ascOrder = await getRowOrder();
+    expect(ascOrder.idxA).toBeLessThan(ascOrder.idxZ);
+  } finally {
+    await deleteSaint(page, saintA);
+    await deleteSaint(page, saintZ);
+  }
+});

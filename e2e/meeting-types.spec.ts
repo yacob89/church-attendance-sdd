@@ -232,3 +232,60 @@ test('viewer can browse meeting types without management controls', async ({
     await admin.context.close();
   }
 });
+
+test('user can sort meeting types by name ascending and descending', async ({
+  page,
+}) => {
+  const run = Date.now();
+  const typeA = `Alpha Type ${run}`;
+  const typeZ = `Omega Type ${run}`;
+
+  await page.goto('/meeting-types');
+  await expect(
+    page.getByRole('heading', { name: 'Meeting Types', level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
+
+  await createMeetingType(page, typeA);
+  await createMeetingType(page, typeZ);
+
+  try {
+    const nameHeader = page.getByRole('columnheader', { name: 'Name' });
+    const sortButton = page.getByRole('button', { name: 'Name' });
+    await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const rowA = page.getByTestId(`meeting-type-row-${typeA}`);
+    const rowZ = page.getByTestId(`meeting-type-row-${typeZ}`);
+    await expect(rowA).toBeVisible();
+    await expect(rowZ).toBeVisible();
+
+    const getRowOrder = async () => {
+      const idxA = await rowA.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      const idxZ = await rowZ.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      return { idxA, idxZ };
+    };
+
+    const initial = await getRowOrder();
+    expect(initial.idxA).toBeLessThan(initial.idxZ);
+
+    // Toggle to descending
+    await sortButton.click();
+    await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
+
+    const descOrder = await getRowOrder();
+    expect(descOrder.idxZ).toBeLessThan(descOrder.idxA);
+
+    // Toggle back to ascending
+    await sortButton.click();
+    await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const ascOrder = await getRowOrder();
+    expect(ascOrder.idxA).toBeLessThan(ascOrder.idxZ);
+  } finally {
+    await deleteMeetingType(page, typeA);
+    await deleteMeetingType(page, typeZ);
+  }
+});

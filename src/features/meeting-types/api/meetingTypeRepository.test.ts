@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MeetingTypeRecord } from '../domain/meetingType';
+import { sortMeetingTypes, type MeetingTypeRecord } from '../domain/meetingType';
 import { createMeetingTypeRepository } from './meetingTypeRepository';
 import type { MeetingTypeStore } from './meetingTypeStore';
 
@@ -184,5 +184,65 @@ describe('createMeetingTypeRepository', () => {
     await expect(repository.create({ name: '  ' })).rejects.toThrowError(
       'Meeting type name is required.',
     );
+  });
+});
+
+describe('sortMeetingTypes', () => {
+  const prayer: MeetingTypeRecord = {
+    id: 'type-prayer',
+    name: 'Prayer',
+    nameKey: 'prayer',
+    description: null,
+    isActive: true,
+  };
+  const table: MeetingTypeRecord = {
+    id: 'type-table',
+    name: "Lord's Table",
+    nameKey: "lord's table",
+    description: null,
+    isActive: true,
+  };
+  const gospel: MeetingTypeRecord = {
+    id: 'type-gospel',
+    name: 'gospel',
+    nameKey: 'gospel',
+    description: null,
+    isActive: true,
+  };
+
+  it('sorts meeting types ascending by name case-insensitively by default', () => {
+    const sorted = sortMeetingTypes([prayer, table, gospel]);
+    expect(sorted.map((t) => t.id)).toEqual(['type-gospel', 'type-table', 'type-prayer']);
+  });
+
+  it('sorts meeting types descending when direction is desc', () => {
+    const sorted = sortMeetingTypes([prayer, table, gospel], 'desc');
+    expect(sorted.map((t) => t.id)).toEqual(['type-prayer', 'type-table', 'type-gospel']);
+  });
+
+  it('does not mutate the source array', () => {
+    const list = [prayer, gospel];
+    const copy = [...list];
+    sortMeetingTypes(list);
+    expect(list).toEqual(copy);
+  });
+
+  it('breaks ties deterministically by id', () => {
+    const type1: MeetingTypeRecord = {
+      id: 'type-2',
+      name: 'Workshop',
+      nameKey: 'workshop',
+      description: null,
+      isActive: true,
+    };
+    const type2: MeetingTypeRecord = {
+      id: 'type-1',
+      name: 'Workshop',
+      nameKey: 'workshop',
+      description: null,
+      isActive: true,
+    };
+    const sorted = sortMeetingTypes([type1, type2], 'desc');
+    expect(sorted.map((t) => t.id)).toEqual(['type-1', 'type-2']);
   });
 });

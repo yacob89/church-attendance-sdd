@@ -86,14 +86,31 @@ Attendance is recorded on a dedicated phone- and tablet-friendly check-in page a
 - **Visible status**: Each row displays `Pending` while saving, `Saved` once confirmed by the server, or `Unsaved` if delivery failed. The sticky header shows `Saved`, `Saving N`, or `N unsaved`, and escalates to an alert banner with a **Retry now** button if changes remain unsaved.
 - **Survives brief drops and reloads**: The sync worker retries with capped exponential backoff (up to 4 concurrent writes) and flushes automatically on `online` and `visibilitychange`. Unsaved marks are restored from `localStorage` after a reload, a `beforeunload` warning guards desktop tabs, and clicking **Sign out** with unsaved marks warns the user while keeping the outbox on the device.
 - **Multiple operators**: Open check-in pages subscribe to AppSync create/delete events for the meeting so marks merge and appear live across devices. Because mobile websockets can drop during sleep or network switches, the page also refetches the meeting's attendance via the `meetingId` secondary index on reconnect, visibility change, and a periodic interval.
-- **Derived recorded status**: A meeting counts as **Recorded** whenever at least one saint is marked present and returns to **Not recorded** if everyone is unmarked. All directory, meeting, attendance, and report reads paginate through `nextToken` so directories and meetings with more than 100 rows load completely.
+- **Derived recorded status**: A named meeting counts as **Recorded** whenever at least one saint is marked present and returns to **Not recorded** if everyone is unmarked. All directory, meeting, attendance, and report reads paginate through `nextToken` so directories and meetings with more than 100 rows load completely.
+
+## Headcount attendance mode and reporting breakdown
+
+Each meeting has an opt-in **attendance mode**: **Named** (default) or **Headcount**. Legacy meetings stored without a mode are treated as **Named**. Administrators select the mode when creating a meeting and may only switch modes while nothing is recorded for that meeting (no present saints and no confirmed headcount). Deleting a headcount meeting also removes its confirmed headcount record.
+
+### Headcount check-in workflow
+
+1. Open a headcount meeting and select **Record headcount** (or **Update headcount**) to open `/meetings/:id/check-in` (`ADMIN` and `OPERATOR` only).
+2. Enter whole numbers (`0` or more) in the numeric-keypad **Brothers** and **Sisters** fields. Typed entries are kept as a per-meeting local draft in `localStorage` so they survive a page reload without changing the confirmed numbers.
+3. Select **Confirm** to save both numbers and derive the total (confirming `0` brothers and `0` sisters marks the meeting **Recorded** with a total of `0`). The **Confirm** button stays disabled when nothing changed or an input is invalid.
+4. Confirming sets absolute values (last confirmation wins) and displays who confirmed the headcount and when. Open check-in pages subscribe live to `MeetingHeadcount` updates so another user's confirmation updates the confirmed numbers immediately without overwriting a local draft. No individual saints are listed or recorded for headcount meetings.
+
+### Reports breakdown
+
+- **Consistent breakdown**: Both meeting reports and the chronological attendance trend show **Brothers**, **Sisters**, **Total**, and meeting **Mode** (`Named` or `Headcount`) for every recorded meeting.
+- **Named meetings**: Figures are derived from present saints' genders (including a **Not specified** count in the per-meeting dialog), along with the active saint roster count, attendance percentage, and present saint list.
+- **Headcount meetings**: Figures come from the confirmed `MeetingHeadcount` row with no saint list and **N/A** for attendance percentage. Headcount meetings appear in the attendance trend by their total and breakdown, and are excluded from attendance percentage aggregates.
 
 ## Roles and access control
 
 Every authenticated user has one effective role ordered `ADMIN > OPERATOR > VIEWER` (when a user belongs to multiple groups, the highest role wins):
 
 - **VIEWER**: read-only access to meeting types, saints, tags, meetings, attendance, and reports.
-- **OPERATOR**: everything a `VIEWER` can read, plus creating and deleting attendance records and creating saints together with tag assignments (for adding visitors at check-in). Operators cannot edit, archive, or delete saints, and cannot create, edit, or delete meetings, meeting types, or tags.
+- **OPERATOR**: everything a `VIEWER` can read, plus creating and deleting attendance records, confirming meeting headcounts, and creating saints together with tag assignments (for adding visitors at check-in). Operators cannot edit, archive, or delete saints, and cannot create, edit, or delete meetings, meeting types, or tags.
 - **ADMIN**: full read and write access to all records.
 
 Authorization is enforced by the data API, so hiding controls in the UI is never the only protection.
@@ -131,7 +148,8 @@ The suite covers:
 - sign-out returning to the sign-in screen
 - admin CRUD for tags, saints, meeting types, and meetings
 - live check-in recording, counter breakdown, quick-add visitor, offline/reload delivery, concurrent two-operator sync, >100-row pagination, and phone/tablet viewport layout
-- attendance reporting
+- headcount attendance mode (creation, draft restore across reload, confirmation by admin and operator, live last-confirmation-wins updates, mode-change guard after recording, cascading headcount deletion, and server-side rejection of viewer writes)
+- attendance reporting (brothers, sisters, total, and mode across named and headcount meetings, plus percentage exclusion)
 - viewer read-only behavior and server-side rejection of viewer writes
 
 The test users are provisioned idempotently through Cognito admin APIs:

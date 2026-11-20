@@ -100,3 +100,70 @@ test('viewer sees the tag list without management controls', async ({ browser })
     await admin.context.close();
   }
 });
+
+test('user can sort tags by tag name ascending and descending', async ({
+  page,
+}) => {
+  const run = Date.now();
+  const tagA = `Alpha Tag ${run}`;
+  const tagZ = `Omega Tag ${run}`;
+
+  await page.goto('/tags');
+  await expect(
+    page.getByRole('heading', { name: 'Tags', level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
+
+  await createTag(page, tagA);
+  await createTag(page, tagZ);
+
+  try {
+    const tagHeader = page.getByRole('columnheader', { name: 'Tag' });
+    const sortButton = page.getByRole('button', { name: 'Tag' });
+    await expect(tagHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const rowA = page.getByTestId(`tag-row-${tagA}`);
+    const rowZ = page.getByTestId(`tag-row-${tagZ}`);
+    await expect(rowA).toBeVisible();
+    await expect(rowZ).toBeVisible();
+
+    const getRowOrder = async () => {
+      const idxA = await rowA.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      const idxZ = await rowZ.evaluate((node) =>
+        Array.from(node.parentElement?.children ?? []).indexOf(node),
+      );
+      return { idxA, idxZ };
+    };
+
+    const initial = await getRowOrder();
+    expect(initial.idxA).toBeLessThan(initial.idxZ);
+
+    // Toggle to descending
+    await sortButton.click();
+    await expect(tagHeader).toHaveAttribute('aria-sort', 'descending');
+
+    const descOrder = await getRowOrder();
+    expect(descOrder.idxZ).toBeLessThan(descOrder.idxA);
+
+    // Toggle back to ascending
+    await sortButton.click();
+    await expect(tagHeader).toHaveAttribute('aria-sort', 'ascending');
+
+    const ascOrder = await getRowOrder();
+    expect(ascOrder.idxA).toBeLessThan(ascOrder.idxZ);
+  } finally {
+    for (const name of [tagA, tagZ]) {
+      const deleteButton = page.getByRole('button', {
+        name: `Delete ${name}`,
+      });
+      if (await deleteButton.count()) {
+        await deleteButton.click();
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: 'Delete' })
+          .click();
+      }
+    }
+  }
+});

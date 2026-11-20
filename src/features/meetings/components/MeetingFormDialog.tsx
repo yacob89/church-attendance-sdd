@@ -13,9 +13,12 @@ import {
 } from '@/components/ui/dialog';
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
@@ -28,11 +31,20 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import type { MeetingTypeRecord } from '@/features/meeting-types/domain/meetingType';
 import {
+  ATTENDANCE_MODE_LABELS,
+  ATTENDANCE_MODES,
   meetingInputSchema,
+  type AttendanceMode,
   type MeetingInput,
   type MeetingRecord,
+  type ParsedMeetingInput,
 } from '../domain/meeting';
 import { useCreateMeeting, useUpdateMeeting } from '../hooks/useMeetings';
+
+const ATTENDANCE_MODE_DESCRIPTIONS: Record<AttendanceMode, string> = {
+  NAMED: 'Record individual saints present.',
+  HEADCOUNT: 'Record brother and sister counts only.',
+};
 
 type MeetingFormDialogProps = {
   open: boolean;
@@ -57,9 +69,14 @@ export function MeetingFormDialog({
   const pending = createMeeting.isPending || updateMeeting.isPending;
   const activeTypes = meetingTypes.filter((type) => type.isActive);
 
-  const form = useForm<MeetingInput>({
+  const form = useForm<MeetingInput, unknown, ParsedMeetingInput>({
     resolver: zodResolver(meetingInputSchema),
-    defaultValues: { meetingTypeId: '', date: today(), notes: '' },
+    defaultValues: {
+      meetingTypeId: '',
+      date: today(),
+      notes: '',
+      attendanceMode: 'NAMED',
+    },
   });
 
   useEffect(() => {
@@ -68,11 +85,12 @@ export function MeetingFormDialog({
         meetingTypeId: meeting?.meetingTypeId ?? '',
         date: meeting?.date ?? today(),
         notes: meeting?.notes ?? '',
+        attendanceMode: meeting?.attendanceMode ?? 'NAMED',
       });
     }
   }, [open, meeting, form]);
 
-  async function onSubmit(values: MeetingInput) {
+  async function onSubmit(values: ParsedMeetingInput) {
     try {
       if (meeting) {
         await updateMeeting.mutateAsync({ id: meeting.id, input: values });
@@ -84,11 +102,14 @@ export function MeetingFormDialog({
 
       onOpenChange(false);
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Could not save the meeting.',
-      );
+      const message =
+        error instanceof Error ? error.message : 'Could not save the meeting.';
+
+      if (meeting && values.attendanceMode !== meeting.attendanceMode) {
+        form.setError('attendanceMode', { message });
+      }
+
+      toast.error(message);
     }
   }
 
@@ -161,6 +182,91 @@ export function MeetingFormDialog({
                   )}
                 </Field>
               )}
+            />
+
+            <Controller
+              name="attendanceMode"
+              control={form.control}
+              render={({ field, fieldState }) => {
+                const modeValue = field.value ?? 'NAMED';
+                const describedBy =
+                  [
+                    meeting?.recorded ? 'meeting-mode-recorded-help' : null,
+                    fieldState.invalid ? 'meeting-mode-error' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined;
+
+                return (
+                  <FieldSet
+                    className="gap-2"
+                    data-invalid={fieldState.invalid}
+                  >
+                    <FieldLegend variant="label" className="mb-0">
+                      Attendance mode
+                    </FieldLegend>
+                    <div className="grid grid-cols-2 gap-2">
+                      {ATTENDANCE_MODES.map((mode, index) => {
+                        const id = `meeting-mode-${mode.toLowerCase()}`;
+                        const checked = modeValue === mode;
+
+                        return (
+                          <div
+                            key={mode}
+                            className={`flex min-h-12 items-start gap-2.5 rounded-md border px-3 py-2.5 transition-colors ${
+                              checked
+                                ? 'border-primary bg-primary/5'
+                                : fieldState.invalid
+                                  ? 'border-destructive'
+                                  : 'border-input hover:bg-muted/50'
+                            }`}
+                          >
+                            <input
+                              ref={index === 0 ? field.ref : undefined}
+                              type="radio"
+                              id={id}
+                              name={field.name}
+                              value={mode}
+                              checked={checked}
+                              onChange={() => {
+                                field.onChange(mode);
+                                form.clearErrors('attendanceMode');
+                              }}
+                              onBlur={field.onBlur}
+                              aria-invalid={fieldState.invalid}
+                              aria-describedby={describedBy}
+                              className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            />
+                            <label
+                              htmlFor={id}
+                              className="flex flex-1 cursor-pointer flex-col gap-0.5 text-sm"
+                            >
+                              <span className="font-medium">
+                                {ATTENDANCE_MODE_LABELS[mode]}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                {ATTENDANCE_MODE_DESCRIPTIONS[mode]}
+                              </span>
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {meeting?.recorded && (
+                      <FieldDescription id="meeting-mode-recorded-help">
+                        Attendance is already recorded for this meeting. Clear
+                        the recorded attendance before changing modes.
+                      </FieldDescription>
+                    )}
+                    {fieldState.invalid && (
+                      <FieldError
+                        id="meeting-mode-error"
+                        errors={[fieldState.error]}
+                      />
+                    )}
+                  </FieldSet>
+                );
+              }}
             />
 
             <Controller

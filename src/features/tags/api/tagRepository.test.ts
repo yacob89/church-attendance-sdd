@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TagRecord } from '../domain/tag';
+import { sortTags, type TagRecord } from '../domain/tag';
 import { createTagRepository } from './tagRepository';
 import type { TagStore } from './tagStore';
 
@@ -142,5 +142,50 @@ describe('createTagRepository', () => {
     await expect(
       repository.create({ name: 'Elder', color: 'blue' }),
     ).rejects.toThrowError(/six-digit hex/);
+  });
+});
+
+describe('sortTags', () => {
+  const youth: TagRecord = {
+    id: 'tag-youth',
+    name: 'Youth',
+    nameKey: 'youth',
+    color: null,
+  };
+  const elder: TagRecord = {
+    id: 'tag-elder',
+    name: 'elder',
+    nameKey: 'elder',
+    color: null,
+  };
+  const deacon: TagRecord = {
+    id: 'tag-deacon',
+    name: 'Deacon',
+    nameKey: 'deacon',
+    color: null,
+  };
+
+  it('sorts tags ascending by name case-insensitively by default', () => {
+    const sorted = sortTags([youth, elder, deacon]);
+    expect(sorted.map((t) => t.id)).toEqual(['tag-deacon', 'tag-elder', 'tag-youth']);
+  });
+
+  it('sorts tags descending when direction is desc', () => {
+    const sorted = sortTags([youth, elder, deacon], 'desc');
+    expect(sorted.map((t) => t.id)).toEqual(['tag-youth', 'tag-elder', 'tag-deacon']);
+  });
+
+  it('does not mutate the source array', () => {
+    const list = [youth, deacon];
+    const copy = [...list];
+    sortTags(list);
+    expect(list).toEqual(copy);
+  });
+
+  it('breaks ties deterministically by id', () => {
+    const tagA1: TagRecord = { id: 'tag-2', name: 'Campus', nameKey: 'campus', color: null };
+    const tagA2: TagRecord = { id: 'tag-1', name: 'Campus', nameKey: 'campus', color: null };
+    const sorted = sortTags([tagA1, tagA2], 'desc');
+    expect(sorted.map((t) => t.id)).toEqual(['tag-1', 'tag-2']);
   });
 });

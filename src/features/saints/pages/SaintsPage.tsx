@@ -14,6 +14,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SortableTableHead,
+  type SortDirection,
+  toggleSortDirection,
+} from '@/components/ui/sortable-table-head';
 import { TagBadge } from '@/features/tags/components/TagBadge';
 import { useTags } from '@/features/tags/hooks/useTags';
 import { Can } from '@/shared/auth/Can';
@@ -23,6 +28,7 @@ import {
   filterSaints,
   saintFullName,
   saintGenderLabel,
+  sortSaints,
   type SaintGenderFilter,
   type SaintRecord,
 } from '../domain/saint';
@@ -51,15 +57,17 @@ export function SaintsPage() {
   const [query, setQuery] = useState('');
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selectedGender, setSelectedGender] = useState<SaintGenderFilter>('ALL');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<SaintRecord | null>(null);
   const [deleting, setDeleting] = useState<SaintRecord | null>(null);
 
-  const visibleSaints = filterSaints(saints ?? [], {
+  const filteredSaints = filterSaints(saints ?? [], {
     query,
     tagIds: selectedTagIds,
     gender: selectedGender,
   });
+  const visibleSaints = sortSaints(filteredSaints, sortDirection);
   const hasFilters =
     query.trim().length > 0 ||
     selectedTagIds.length > 0 ||
@@ -216,7 +224,14 @@ export function SaintsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
+                <SortableTableHead
+                  direction={sortDirection}
+                  onToggle={() =>
+                    setSortDirection((current) => toggleSortDirection(current))
+                  }
+                >
+                  Name
+                </SortableTableHead>
                 <TableHead>Gender</TableHead>
                 <TableHead>Contact</TableHead>
                 <TableHead>Tags</TableHead>
