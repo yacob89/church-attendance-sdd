@@ -40,9 +40,13 @@ function toRecord(
     ...base,
     meetingTypeName: meetingType?.name ?? null,
     meetingTypeActive: meetingType?.isActive ?? false,
-    recorded: Boolean(base.attendanceRecordedAt),
+    recorded: presentCount > 0,
     presentCount,
   };
+}
+
+function uniqueSaintCount(rows: { saintId: string }[]): number {
+  return new Set(rows.map((row) => row.saintId)).size;
 }
 
 export function createMeetingRepository(store: MeetingStore): MeetingRepository {
@@ -54,13 +58,12 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
     ]);
 
     const typesById = new Map(types.map((type) => [type.id, type]));
-    const countsByMeeting = new Map<string, number>();
+    const saintsByMeeting = new Map<string, Set<string>>();
 
     for (const row of attendance) {
-      countsByMeeting.set(
-        row.meetingId,
-        (countsByMeeting.get(row.meetingId) ?? 0) + 1,
-      );
+      const current = saintsByMeeting.get(row.meetingId) ?? new Set<string>();
+      current.add(row.saintId);
+      saintsByMeeting.set(row.meetingId, current);
     }
 
     return meetings
@@ -68,7 +71,7 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
         toRecord(
           meeting,
           typesById.get(meeting.meetingTypeId),
-          countsByMeeting.get(meeting.id) ?? 0,
+          saintsByMeeting.get(meeting.id)?.size ?? 0,
         ),
       )
       .sort((left, right) => right.date.localeCompare(left.date));
@@ -86,7 +89,7 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
       store.listAttendance(id),
     ]);
 
-    return toRecord(meeting, meetingType, attendance.length);
+    return toRecord(meeting, meetingType, uniqueSaintCount(attendance));
   }
 
   async function assertActiveType(typeId: string) {
@@ -138,7 +141,11 @@ export function createMeetingRepository(store: MeetingStore): MeetingRepository 
         notes: normalizeMeetingNotes(parsed.notes),
       });
 
-      return toRecord(updated, meetingType, (await store.listAttendance(id)).length);
+      return toRecord(
+        updated,
+        meetingType,
+        uniqueSaintCount(await store.listAttendance(id)),
+      );
     },
 
     async remove(id) {

@@ -1,12 +1,12 @@
 import { getDataClient } from '@/shared/data/client';
 import { unwrap } from '@/shared/data/errors';
+import { listAll } from '@/shared/data/listAll';
 
 export type MeetingBase = {
   id: string;
   meetingTypeId: string;
   date: string;
   notes: string | null;
-  attendanceRecordedAt: string | null;
 };
 
 export type MeetingTypeLookup = {
@@ -20,7 +20,6 @@ type MeetingRow = {
   meetingTypeId: string;
   date: string;
   notes?: string | null;
-  attendanceRecordedAt?: string | null;
 };
 
 type MeetingTypeRow = {
@@ -35,7 +34,6 @@ function toBase(row: MeetingRow): MeetingBase {
     meetingTypeId: row.meetingTypeId,
     date: row.date,
     notes: row.notes ?? null,
-    attendanceRecordedAt: row.attendanceRecordedAt ?? null,
   };
 }
 
@@ -62,23 +60,28 @@ export interface MeetingStore {
   delete(id: string): Promise<void>;
   listMeetingTypes(): Promise<MeetingTypeLookup[]>;
   findMeetingType(id: string): Promise<MeetingTypeLookup | undefined>;
-  listAttendance(meetingId: string): Promise<{ id: string }[]>;
-  listAllAttendance(): Promise<{ meetingId: string }[]>;
+  listAttendance(meetingId: string): Promise<{ id: string; saintId: string }[]>;
+  listAllAttendance(): Promise<{ meetingId: string; saintId: string }[]>;
   deleteAttendance(id: string): Promise<void>;
 }
 
-export function createAmplifyMeetingStore(): MeetingStore {
-  const client = getDataClient();
-
+export function createAmplifyMeetingStore(
+  client: ReturnType<typeof getDataClient> = getDataClient(),
+): MeetingStore {
   return {
     async list() {
-      const rows = unwrap(await client.models.Meeting.list());
+      const rows = await listAll((nextToken) =>
+        client.models.Meeting.list({ nextToken }),
+      );
       return rows.map(toBase);
     },
 
     async find(id) {
-      const row = unwrap(await client.models.Meeting.get({ id }));
-      return row ? toBase(row) : undefined;
+      const result = await client.models.Meeting.get({ id });
+      if (result.errors?.length) {
+        unwrap(result);
+      }
+      return result.data ? toBase(result.data) : undefined;
     },
 
     async create(data) {
@@ -94,32 +97,46 @@ export function createAmplifyMeetingStore(): MeetingStore {
     },
 
     async listMeetingTypes() {
-      const rows = unwrap(await client.models.MeetingType.list());
+      const rows = await listAll((nextToken) =>
+        client.models.MeetingType.list({ nextToken }),
+      );
       return rows.map(toLookup);
     },
 
     async findMeetingType(id) {
-      const row = unwrap(await client.models.MeetingType.get({ id }));
-      return row ? toLookup(row) : undefined;
+      const result = await client.models.MeetingType.get({ id });
+      if (result.errors?.length) {
+        unwrap(result);
+      }
+      return result.data ? toLookup(result.data) : undefined;
     },
 
     async listAttendance(meetingId) {
-      const rows = unwrap(
-        await client.models.Attendance.list({
-          filter: { meetingId: { eq: meetingId } },
-        }),
+      const rows = await listAll((nextToken) =>
+        client.models.Attendance.listAttendanceByMeetingId(
+          { meetingId },
+          { nextToken },
+        ),
       );
 
-      return rows.map((row) => ({ id: row.id }));
+      return rows.map((row) => ({ id: row.id, saintId: row.saintId }));
     },
 
     async listAllAttendance() {
-      const rows = unwrap(await client.models.Attendance.list());
-      return rows.map((row) => ({ meetingId: row.meetingId }));
+      const rows = await listAll((nextToken) =>
+        client.models.Attendance.list({ nextToken }),
+      );
+      return rows.map((row) => ({
+        meetingId: row.meetingId,
+        saintId: row.saintId,
+      }));
     },
 
     async deleteAttendance(id) {
-      unwrap(await client.models.Attendance.delete({ id }));
+      const result = await client.models.Attendance.delete({ id });
+      if (result.errors?.length) {
+        unwrap(result);
+      }
     },
   };
 }

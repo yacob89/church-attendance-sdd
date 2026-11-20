@@ -5,7 +5,7 @@ import {
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 
-const MANAGED_GROUPS = new Set(['ADMIN', 'VIEWER']);
+const MANAGED_GROUPS = new Set(['ADMIN', 'OPERATOR', 'VIEWER']);
 const DEFAULT_GROUP = 'VIEWER';
 
 export type CognitoGroupClient = Pick<CognitoIdentityProviderClient, 'send'>;

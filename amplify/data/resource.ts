@@ -1,8 +1,8 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 
 /**
- * Every model uses the same rule: signed-in users can read, while only
- * members of the ADMIN Cognito group may create, update, or delete.
+ * Signed-in users can read all attendance data. ADMIN has full access.
+ * OPERATOR can create/delete Attendance and create Saint and SaintTag records.
  */
 const schema = a.schema({
   UserProfile: a
@@ -55,6 +55,7 @@ const schema = a.schema({
     })
     .authorization((allow) => [
       allow.authenticated().to(['read']),
+      allow.group('OPERATOR').to(['create']),
       allow.group('ADMIN'),
     ]),
 
@@ -86,6 +87,7 @@ const schema = a.schema({
     ])
     .authorization((allow) => [
       allow.authenticated().to(['read']),
+      allow.group('OPERATOR').to(['create']),
       allow.group('ADMIN'),
     ]),
 
@@ -93,17 +95,13 @@ const schema = a.schema({
     .model({
       meetingId: a.id().required(),
       saintId: a.id().required(),
-      pairKey: a.string().required(),
       meeting: a.belongsTo('Meeting', 'meetingId'),
       saint: a.belongsTo('Saint', 'saintId'),
     })
-    .secondaryIndexes((index) => [
-      index('meetingId'),
-      index('saintId'),
-      index('pairKey'),
-    ])
+    .secondaryIndexes((index) => [index('meetingId'), index('saintId')])
     .authorization((allow) => [
       allow.authenticated().to(['read']),
+      allow.group('OPERATOR').to(['create', 'delete']),
       allow.group('ADMIN'),
     ]),
 });

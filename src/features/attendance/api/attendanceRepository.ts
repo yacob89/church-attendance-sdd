@@ -1,17 +1,30 @@
 import { RepositoryError } from '@/shared/data/errors';
 import {
-  attendanceDiff,
-  attendancePairKey,
+  attendanceRowId,
+  collapseAttendanceRows,
   type AttendanceSnapshot,
 } from '../domain/attendance';
 import type { AttendanceStore } from './attendanceStore';
 
 export interface AttendanceRepository {
   getForMeeting(meetingId: string): Promise<AttendanceSnapshot>;
-  save(
-    meetingId: string,
-    presentSaintIds: string[],
-  ): Promise<AttendanceSnapshot>;
+  mark(meetingId: string, saintId: string): Promise<void>;
+  unmark(meetingId: string, saintId: string): Promise<void>;
+}
+
+export function isAlreadyExistsError(error: unknown): boolean {
+  if (!(error instanceof RepositoryError)) {
+    return false;
+  }
+
+  if (
+    error.code === 'DynamoDB:ConditionalCheckFailedException' ||
+    error.code === 'ConditionalCheckFailedException'
+  ) {
+    return true;
+  }
+
+  return /conditional request failed|already exists/i.test(error.message);
 }
 
 export function createAttendanceRepository(
@@ -28,45 +41,39 @@ export function createAttendanceRepository(
   }
 
   async function getForMeeting(meetingId: string): Promise<AttendanceSnapshot> {
-    const meeting = await assertMeeting(meetingId);
+    await assertMeeting(meetingId);
     const rows = await store.listForMeeting(meetingId);
+    const presentSaintIds = collapseAttendanceRows(rows);
 
     return {
       meetingId,
-      presentSaintIds: rows.map((row) => row.saintId),
-      recordedAt: meeting.attendanceRecordedAt,
+      presentSaintIds,
+      recorded: presentSaintIds.length > 0,
     };
   }
 
   return {
     getForMeeting,
 
-    async save(meetingId, presentSaintIds) {
-      await assertMeeting(meetingId);
+    async mark(meetingId, saintId) {
+      const id = attendanceRowId(meetingId, saintId);
 
-      const desired = [...new Set(presentSaintIds)];
-      const rows = await store.listForMeeting(meetingId);
-      const current = rows.map((row) => row.saintId);
-      const { toAdd, toRemove } = attendanceDiff(current, desired);
-
-      for (const saintId of toRemove) {
-        const row = rows.find((entry) => entry.saintId === saintId);
-        if (row) {
-          await store.delete(row.id);
+      try {
+        await store.create({ id, meetingId, saintId });
+      } catch (error) {
+        if (!isAlreadyExistsError(error)) {
+          throw error;
         }
       }
+    },
 
-      for (const saintId of toAdd) {
-        await store.create({
-          meetingId,
-          saintId,
-          pairKey: attendancePairKey(meetingId, saintId),
-        });
+    async unmark(meetingId, saintId) {
+      const rows = await store.listForMeeting(meetingId);
+      const matching = rows.filter((row) => row.saintId === saintId);
+
+      for (const row of matching) {
+        await store.delete(row.id);
       }
-
-      await store.markRecorded(meetingId, new Date().toISOString());
-
-      return getForMeeting(meetingId);
     },
   };
 }

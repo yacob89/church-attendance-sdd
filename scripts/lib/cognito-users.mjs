@@ -9,7 +9,13 @@ import {
   ListUsersCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 
-const MANAGED_GROUPS = ['ADMIN', 'VIEWER'];
+export const MANAGED_GROUPS = ['ADMIN', 'OPERATOR', 'VIEWER'];
+
+const ROLE_RANK = {
+  VIEWER: 0,
+  OPERATOR: 1,
+  ADMIN: 2,
+};
 
 export function needsViewerGroup(groups = []) {
   const names = groups.map((entry) =>
@@ -113,18 +119,29 @@ export async function ensureCognitoUser(client, { userPoolId, email, password })
   );
 }
 
-export async function setUserRole(client, { userPoolId, email, group }) {
+export async function setUserRole(
+  client,
+  { userPoolId, email, group, exact = false },
+) {
   if (!MANAGED_GROUPS.includes(group)) {
-    throw new Error(`Unsupported group "${group}". Use one of ${MANAGED_GROUPS.join(', ')}.`);
+    throw new Error(
+      `Unsupported group "${group}". Use one of ${MANAGED_GROUPS.join(', ')}.`,
+    );
   }
 
-  const { Groups = [] } = await client.send(
-    new AdminListGroupsForUserCommand({ UserPoolId: userPoolId, Username: email }),
-  );
+  const currentGroups = await listUserGroups(client, {
+    userPoolId,
+    username: email,
+  });
+  const current = new Set(currentGroups);
 
-  const current = new Set(Groups.map((entry) => entry.GroupName));
   for (const managedGroup of MANAGED_GROUPS) {
-    if (managedGroup !== group && current.has(managedGroup)) {
+    if (managedGroup === group || !current.has(managedGroup)) {
+      continue;
+    }
+
+    const isLowerRank = ROLE_RANK[managedGroup] < ROLE_RANK[group];
+    if (exact || isLowerRank) {
       await client.send(
         new AdminRemoveUserFromGroupCommand({
           UserPoolId: userPoolId,

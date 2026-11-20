@@ -1,41 +1,67 @@
 import { meetingRepository } from '@/features/meetings/api';
+import type { MeetingRecord } from '@/features/meetings/domain/meeting';
 import { saintRepository } from '@/features/saints/api';
-import { getDataClient } from '@/shared/data/client';
-import { unwrap } from '@/shared/data/errors';
-import type { ReportMeeting } from '../domain/report';
 import type { SaintRecord } from '@/features/saints/domain/saint';
+import { getDataClient } from '@/shared/data/client';
+import { listAll } from '@/shared/data/listAll';
+import type { ReportMeeting } from '../domain/report';
 
 export type ReportData = {
   meetings: ReportMeeting[];
   saints: SaintRecord[];
 };
 
+export interface ReportStore {
+  listMeetings(): Promise<MeetingRecord[]>;
+  listSaints(): Promise<SaintRecord[]>;
+  listAllAttendance(): Promise<{ meetingId: string; saintId: string }[]>;
+}
+
 export interface ReportRepository {
   load(): Promise<ReportData>;
 }
 
-export function createReportRepository(): ReportRepository {
+export function createAmplifyReportStore(
+  client: ReturnType<typeof getDataClient> = getDataClient(),
+): ReportStore {
+  return {
+    listMeetings: () => meetingRepository.list(),
+    listSaints: () => saintRepository.list(),
+    async listAllAttendance() {
+      const rows = await listAll((nextToken) =>
+        client.models.Attendance.list({ nextToken }),
+      );
+      return rows.map((row) => ({
+        meetingId: row.meetingId,
+        saintId: row.saintId,
+      }));
+    },
+  };
+}
+
+export function createReportRepository(
+  store: ReportStore = createAmplifyReportStore(),
+): ReportRepository {
   return {
     async load() {
-      const client = getDataClient();
       const [meetings, saints, attendance] = await Promise.all([
-        meetingRepository.list(),
-        saintRepository.list(),
-        client.models.Attendance.list(),
+        store.listMeetings(),
+        store.listSaints(),
+        store.listAllAttendance(),
       ]);
 
-      const presentByMeeting = new Map<string, string[]>();
+      const presentByMeeting = new Map<string, Set<string>>();
 
-      for (const row of unwrap(attendance)) {
-        const current = presentByMeeting.get(row.meetingId) ?? [];
-        current.push(row.saintId);
+      for (const row of attendance) {
+        const current = presentByMeeting.get(row.meetingId) ?? new Set<string>();
+        current.add(row.saintId);
         presentByMeeting.set(row.meetingId, current);
       }
 
       return {
         meetings: meetings.map((meeting) => ({
           ...meeting,
-          presentSaintIds: presentByMeeting.get(meeting.id) ?? [],
+          presentSaintIds: [...(presentByMeeting.get(meeting.id) ?? [])],
         })),
         saints,
       };

@@ -9,15 +9,16 @@ type CanProps = {
 };
 
 /**
- * Renders children only for the requested role. While the role is loading,
- * nothing is rendered so admin controls never flash for viewers.
+ * Renders children when the current role is at least the requested minimum
+ * role (defaults to ADMIN). While the role is loading, nothing is rendered
+ * so privileged controls never flash for lower roles.
  */
 export function Can({ role = ROLES.ADMIN, children, fallback = null }: CanProps) {
-  const { role: currentRole, isLoading } = useRole();
+  const { hasRole, isLoading } = useRole();
 
   if (isLoading) {
     return null;
   }
 
-  return currentRole === role ? <>{children}</> : <>{fallback}</>;
+  return hasRole(role) ? <>{children}</> : <>{fallback}</>;
 }

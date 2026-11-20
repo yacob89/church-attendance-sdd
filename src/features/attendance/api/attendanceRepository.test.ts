@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { RepositoryError } from '@/shared/data/errors';
 import {
-  attendanceDiff,
-  attendancePairKey,
+  attendanceRowId,
+  collapseAttendanceRows,
   selectableSaints,
   type AttendanceRow,
 } from '../domain/attendance';
@@ -11,40 +12,35 @@ import type {
   AttendanceStore,
 } from './attendanceStore';
 
-function createFakeStore(options: {
-  meeting?: AttendanceMeeting | undefined;
-  rows?: Omit<AttendanceRow, 'pairKey'>[];
-} = {}) {
-  const meeting = options.meeting ?? {
-    id: 'meeting-1',
-    attendanceRecordedAt: null,
-  };
-  const rows: AttendanceRow[] = (options.rows ?? []).map((row) => ({
-    ...row,
-    pairKey: attendancePairKey('meeting-1', row.saintId),
-  }));
+function createFakeStore(
+  options: {
+    meeting?: AttendanceMeeting | undefined;
+    rows?: AttendanceRow[];
+  } = {},
+) {
+  const meeting = options.meeting ?? { id: 'meeting-1' };
+  const rows: AttendanceRow[] = (options.rows ?? []).map((row) => ({ ...row }));
   const calls: string[] = [];
-  let nextId = rows.length + 1;
 
   const store: AttendanceStore = {
     async findMeeting() {
       return meeting;
     },
-    async markRecorded(meetingId, recordedAt) {
-      meeting.attendanceRecordedAt = recordedAt;
-      calls.push(`markRecorded:${meetingId}`);
-    },
     async listForMeeting() {
       return rows.map((row) => ({ ...row }));
     },
     async create(data) {
+      if (rows.some((row) => row.id === data.id)) {
+        throw new RepositoryError('The conditional request failed', {
+          code: 'DynamoDB:ConditionalCheckFailedException',
+        });
+      }
       const row = {
-        id: `attendance-${nextId++}`,
+        id: data.id,
         saintId: data.saintId,
-        pairKey: data.pairKey,
       };
       rows.push(row);
-      calls.push(`create:${data.saintId}:${data.pairKey}`);
+      calls.push(`create:${data.id}`);
       return { id: row.id };
     },
     async delete(id) {
@@ -60,17 +56,18 @@ function createFakeStore(options: {
 }
 
 describe('attendance domain', () => {
-  it('computes adds and removals between sets', () => {
-    expect(attendanceDiff(['a', 'b', 'c'], ['b', 'd'])).toEqual({
-      toAdd: ['d'],
-      toRemove: ['a', 'c'],
-    });
+  it('builds a deterministic row id', () => {
+    expect(attendanceRowId('meeting-1', 'saint-1')).toBe('meeting-1#saint-1');
   });
 
-  it('builds a stable pair key', () => {
-    expect(attendancePairKey('meeting-1', 'saint-1')).toBe(
-      'meeting-1#saint-1',
-    );
+  it('collapses duplicate rows by saintId', () => {
+    expect(
+      collapseAttendanceRows([
+        { id: 'legacy-1', saintId: 'saint-1' },
+        { id: 'meeting-1#saint-1', saintId: 'saint-1' },
+        { id: 'meeting-1#saint-2', saintId: 'saint-2' },
+      ]),
+    ).toEqual(['saint-1', 'saint-2']);
   });
 
   it('offers only active saints for selection', () => {
@@ -85,15 +82,12 @@ describe('attendance domain', () => {
 });
 
 describe('createAttendanceRepository', () => {
-  it('returns the present set and recorded marker', async () => {
+  it('returns collapsed present saints and derives recorded from row presence', async () => {
     const { store } = createFakeStore({
-      meeting: {
-        id: 'meeting-1',
-        attendanceRecordedAt: '2026-01-10T10:00:00.000Z',
-      },
       rows: [
-        { id: 'attendance-1', saintId: 'saint-1' },
-        { id: 'attendance-2', saintId: 'saint-2' },
+        { id: 'legacy-1', saintId: 'saint-1' },
+        { id: 'meeting-1#saint-1', saintId: 'saint-1' },
+        { id: 'meeting-1#saint-2', saintId: 'saint-2' },
       ],
     });
     const repository = createAttendanceRepository(store);
@@ -101,57 +95,95 @@ describe('createAttendanceRepository', () => {
     const snapshot = await repository.getForMeeting('meeting-1');
 
     expect(snapshot.presentSaintIds).toEqual(['saint-1', 'saint-2']);
-    expect(snapshot.recordedAt).toBe('2026-01-10T10:00:00.000Z');
+    expect(snapshot.recorded).toBe(true);
   });
 
-  it('adds and removes only the changed saints', async () => {
+  it('marks a meeting as not recorded when no attendance rows exist', async () => {
+    const { store } = createFakeStore({ rows: [] });
+    const repository = createAttendanceRepository(store);
+
+    const snapshot = await repository.getForMeeting('meeting-1');
+
+    expect(snapshot.presentSaintIds).toEqual([]);
+    expect(snapshot.recorded).toBe(false);
+  });
+
+  it('marks a saint with deterministic id and treats repeat marks as success', async () => {
+    const { store, rows } = createFakeStore();
+    const repository = createAttendanceRepository(store);
+
+    await repository.mark('meeting-1', 'saint-1');
+    await repository.mark('meeting-1', 'saint-1');
+
+    expect(rows).toEqual([{ id: 'meeting-1#saint-1', saintId: 'saint-1' }]);
+  });
+
+  it('handles concurrent marks without duplicating or throwing', async () => {
+    const { store, rows } = createFakeStore();
+    const repository = createAttendanceRepository(store);
+
+    await Promise.all([
+      repository.mark('meeting-1', 'saint-1'),
+      repository.mark('meeting-1', 'saint-1'),
+      repository.mark('meeting-1', 'saint-1'),
+    ]);
+
+    expect(rows).toEqual([{ id: 'meeting-1#saint-1', saintId: 'saint-1' }]);
+  });
+
+  it('rethrows non-duplicate errors on mark', async () => {
+    const { store } = createFakeStore();
+    store.create = async () => {
+      throw new RepositoryError('Not Authorized', { code: 'Unauthorized' });
+    };
+    const repository = createAttendanceRepository(store);
+
+    await expect(repository.mark('meeting-1', 'saint-1')).rejects.toThrowError(
+      'Not Authorized',
+    );
+  });
+
+  it('unmarks by deleting every row found for the pair including duplicates', async () => {
     const { store, rows, calls } = createFakeStore({
       rows: [
-        { id: 'attendance-1', saintId: 'saint-1' },
-        { id: 'attendance-2', saintId: 'saint-2' },
-        { id: 'attendance-3', saintId: 'saint-3' },
+        { id: 'legacy-uuid-1', saintId: 'saint-1' },
+        { id: 'meeting-1#saint-1', saintId: 'saint-1' },
+        { id: 'meeting-1#saint-2', saintId: 'saint-2' },
       ],
     });
     const repository = createAttendanceRepository(store);
 
-    const snapshot = await repository.save('meeting-1', ['saint-2', 'saint-4']);
+    await repository.unmark('meeting-1', 'saint-1');
 
-    expect(snapshot.presentSaintIds.sort()).toEqual(['saint-2', 'saint-4']);
-    expect(calls).toContain('delete:attendance-1');
-    expect(calls).toContain('delete:attendance-3');
-    expect(calls).toContain('create:saint-4:meeting-1#saint-4');
-    expect(rows.map((row) => row.saintId).sort()).toEqual([
-      'saint-2',
-      'saint-4',
-    ]);
+    expect(calls).toEqual(['delete:legacy-uuid-1', 'delete:meeting-1#saint-1']);
+    expect(rows).toEqual([{ id: 'meeting-1#saint-2', saintId: 'saint-2' }]);
   });
 
-  it('is idempotent when the same set is saved twice', async () => {
-    const { store, rows, calls } = createFakeStore();
-    const repository = createAttendanceRepository(store);
-
-    await repository.save('meeting-1', ['saint-1']);
-    await repository.save('meeting-1', ['saint-1']);
-
-    expect(rows).toHaveLength(1);
-    expect(calls.filter((call) => call.startsWith('create:'))).toHaveLength(1);
-    expect(calls.filter((call) => call.startsWith('delete:'))).toHaveLength(0);
-  });
-
-  it('records an empty meeting', async () => {
+  it('unmarking an absent saint succeeds without deleting anything', async () => {
     const { store, rows, calls } = createFakeStore({
-      rows: [{ id: 'attendance-1', saintId: 'saint-1' }],
+      rows: [{ id: 'meeting-1#saint-1', saintId: 'saint-1' }],
     });
     const repository = createAttendanceRepository(store);
 
-    const snapshot = await repository.save('meeting-1', []);
+    await repository.unmark('meeting-1', 'saint-999');
 
-    expect(snapshot.presentSaintIds).toEqual([]);
-    expect(snapshot.recordedAt).toBeTruthy();
-    expect(rows).toHaveLength(0);
-    expect(calls.filter((call) => call.startsWith('markRecorded:'))).toHaveLength(
-      1,
-    );
+    expect(calls).toEqual([]);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('returns to not recorded after unmarking the last saint', async () => {
+    const { store } = createFakeStore({
+      rows: [{ id: 'meeting-1#saint-1', saintId: 'saint-1' }],
+    });
+    const repository = createAttendanceRepository(store);
+
+    expect((await repository.getForMeeting('meeting-1')).recorded).toBe(true);
+
+    await repository.unmark('meeting-1', 'saint-1');
+
+    const after = await repository.getForMeeting('meeting-1');
+    expect(after.presentSaintIds).toEqual([]);
+    expect(after.recorded).toBe(false);
   });
 
   it('rejects a meeting that no longer exists', async () => {

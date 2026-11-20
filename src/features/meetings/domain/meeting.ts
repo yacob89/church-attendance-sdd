@@ -37,7 +37,6 @@ export type MeetingRecord = {
   meetingTypeActive: boolean;
   date: string;
   notes: string | null;
-  attendanceRecordedAt: string | null;
   recorded: boolean;
   presentCount: number;
 };

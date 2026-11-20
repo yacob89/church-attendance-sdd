@@ -93,6 +93,22 @@ describe('post-confirmation handler', () => {
     expect(send.mock.calls[0][0]).toBeInstanceOf(AdminListGroupsForUserCommand);
   });
 
+  it('skips adding VIEWER when user already holds OPERATOR', async () => {
+    const send = vi.fn().mockResolvedValueOnce({
+      Groups: [{ GroupName: 'OPERATOR' }],
+    });
+    const handler = createPostConfirmationHandler({
+      send,
+    } as unknown as CognitoGroupClient);
+    const event = makeEvent('PostConfirmation_ConfirmSignUp');
+
+    const result = await handler(event);
+
+    expect(result).toBe(event);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toBeInstanceOf(AdminListGroupsForUserCommand);
+  });
+
   it('skips adding VIEWER when user already holds VIEWER', async () => {
     const send = vi.fn().mockResolvedValueOnce({
       Groups: [{ GroupName: 'VIEWER' }],

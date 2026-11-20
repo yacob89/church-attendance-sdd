@@ -10,6 +10,7 @@ import { TagsPage } from './features/tags/pages/TagsPage';
 import { MeetingTypesPage } from './features/meeting-types/pages/MeetingTypesPage';
 import { MeetingsPage } from './features/meetings/pages/MeetingsPage';
 import { MeetingDetailPage } from './features/meetings/pages/MeetingDetailPage';
+import { CheckInPage } from './features/attendance/pages/CheckInPage';
 import { ReportsPage } from './features/reports/pages/ReportsPage';
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
                 <Route path="/meeting-types" element={<MeetingTypesPage />} />
                 <Route path="/meetings" element={<MeetingsPage />} />
                 <Route path="/meetings/:id" element={<MeetingDetailPage />} />
+                <Route path="/meetings/:id/check-in" element={<CheckInPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />

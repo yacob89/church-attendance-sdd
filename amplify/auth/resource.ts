@@ -9,7 +9,7 @@ export const auth = defineAuth({
   loginWith: {
     email: true,
   },
-  groups: ['ADMIN', 'VIEWER'],
+  groups: ['ADMIN', 'OPERATOR', 'VIEWER'],
   triggers: {
     postConfirmation,
   },

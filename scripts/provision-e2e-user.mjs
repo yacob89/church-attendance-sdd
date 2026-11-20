@@ -11,6 +11,11 @@ const users = [
     group: 'ADMIN',
   },
   {
+    email: process.env.E2E_OPERATOR_EMAIL ?? 'e2e-operator@example.com',
+    password: process.env.E2E_OPERATOR_PASSWORD ?? 'E2e-Passw0rd!2026',
+    group: 'OPERATOR',
+  },
+  {
     email: process.env.E2E_VIEWER_EMAIL ?? 'e2e-viewer@example.com',
     password: process.env.E2E_VIEWER_PASSWORD ?? 'E2e-Passw0rd!2026',
     group: 'VIEWER',
@@ -21,6 +26,11 @@ const client = new CognitoIdentityProviderClient({ region });
 
 for (const user of users) {
   await ensureCognitoUser(client, { userPoolId, ...user });
-  await setUserRole(client, { userPoolId, email: user.email, group: user.group });
+  await setUserRole(client, {
+    userPoolId,
+    email: user.email,
+    group: user.group,
+    exact: true,
+  });
   console.log(`E2E ${user.group} user ready: ${user.email}`);
 }

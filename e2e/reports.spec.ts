@@ -153,9 +153,9 @@ async function addAttendance(
   for (const saintId of saintIds) {
     const result = await graphql(page, CREATE_ATTENDANCE, {
       input: {
+        id: `${meetingId}#${saintId}`,
         meetingId,
         saintId,
-        pairKey: `${meetingId}#${saintId}`,
       },
     });
     expect(result.errors).toBeUndefined();

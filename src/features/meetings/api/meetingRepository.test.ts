@@ -25,16 +25,17 @@ function meeting(overrides: Partial<MeetingBase> = {}): MeetingBase {
     meetingTypeId: activeType.id,
     date: '2026-01-10',
     notes: null,
-    attendanceRecordedAt: null,
     ...overrides,
   };
 }
 
-function createFakeStore(options: {
-  meetings?: MeetingBase[];
-  types?: MeetingTypeLookup[];
-  attendance?: Record<string, { id: string }[]>;
-} = {}) {
+function createFakeStore(
+  options: {
+    meetings?: MeetingBase[];
+    types?: MeetingTypeLookup[];
+    attendance?: Record<string, { id: string; saintId: string }[]>;
+  } = {},
+) {
   const meetings = (options.meetings ?? []).map((entry) => ({ ...entry }));
   const types = options.types ?? [activeType, retiredType];
   const attendance = new Map(
@@ -58,7 +59,6 @@ function createFakeStore(options: {
       const entry = {
         id: `meeting-${nextId++}`,
         ...data,
-        attendanceRecordedAt: null,
       };
       meetings.push(entry);
       calls.push(`create:${entry.id}`);
@@ -66,11 +66,9 @@ function createFakeStore(options: {
     },
     async update(id, data) {
       const index = meetings.findIndex((item) => item.id === id);
-      const current = meetings[index];
       const entry = {
         id,
         ...data,
-        attendanceRecordedAt: current?.attendanceRecordedAt ?? null,
       };
       if (index >= 0) {
         meetings[index] = entry;
@@ -104,17 +102,17 @@ function createFakeStore(options: {
       }
     },
     async listAllAttendance() {
-      const rows: { meetingId: string }[] = [];
+      const rows: { meetingId: string; saintId: string }[] = [];
       for (const [meetingId, entries] of attendance) {
-        for (let index = 0; index < entries.length; index += 1) {
-          rows.push({ meetingId });
+        for (const entry of entries) {
+          rows.push({ meetingId, saintId: entry.saintId });
         }
       }
       return rows;
     },
   };
 
-  return { store, meetings, calls };
+  return { store, meetings, attendance, calls };
 }
 
 function record(overrides: Partial<MeetingRecord> = {}): MeetingRecord {
@@ -125,7 +123,6 @@ function record(overrides: Partial<MeetingRecord> = {}): MeetingRecord {
     meetingTypeActive: true,
     date: '2026-01-10',
     notes: null,
-    attendanceRecordedAt: null,
     recorded: false,
     presentCount: 0,
     ...overrides,
@@ -140,10 +137,9 @@ describe('filterMeetings', () => {
   ];
 
   it('filters by meeting type', () => {
-    expect(filterMeetings(meetings, { meetingTypeId: 'type-1' }).map((m) => m.id)).toEqual([
-      'm1',
-      'm3',
-    ]);
+    expect(
+      filterMeetings(meetings, { meetingTypeId: 'type-1' }).map((m) => m.id),
+    ).toEqual(['m1', 'm3']);
   });
 
   it('filters by a date range inclusively', () => {
@@ -200,18 +196,17 @@ describe('createMeetingRepository', () => {
     );
   });
 
-  it('lists meetings with their type and recorded status, newest first', async () => {
+  it('derives recorded and presentCount from attendance rows (collapsing duplicates) newest first', async () => {
     const { store } = createFakeStore({
       meetings: [
         meeting({ id: 'm1', date: '2026-01-01' }),
-        meeting({
-          id: 'm2',
-          date: '2026-02-01',
-          attendanceRecordedAt: '2026-02-01T10:00:00.000Z',
-        }),
+        meeting({ id: 'm2', date: '2026-02-01' }),
       ],
       attendance: {
-        m2: [{ id: 'attendance-1' }],
+        m2: [
+          { id: 'attendance-1', saintId: 'saint-1' },
+          { id: 'attendance-dup', saintId: 'saint-1' },
+        ],
       },
     });
     const repository = createMeetingRepository(store);
@@ -228,11 +223,36 @@ describe('createMeetingRepository', () => {
     expect(listed[1]?.presentCount).toBe(0);
   });
 
+  it('returns to not recorded when the last attendance row is removed', async () => {
+    const { store, attendance } = createFakeStore({
+      meetings: [meeting({ id: 'm1' })],
+      attendance: {
+        m1: [{ id: 'm1#saint-1', saintId: 'saint-1' }],
+      },
+    });
+    const repository = createMeetingRepository(store);
+
+    expect(await repository.get('m1')).toMatchObject({
+      recorded: true,
+      presentCount: 1,
+    });
+
+    attendance.set('m1', []);
+
+    expect(await repository.get('m1')).toMatchObject({
+      recorded: false,
+      presentCount: 0,
+    });
+  });
+
   it('deletes attendance rows before the meeting', async () => {
     const { store, meetings, calls } = createFakeStore({
       meetings: [meeting()],
       attendance: {
-        'meeting-1': [{ id: 'attendance-1' }, { id: 'attendance-2' }],
+        'meeting-1': [
+          { id: 'attendance-1', saintId: 'saint-1' },
+          { id: 'attendance-2', saintId: 'saint-2' },
+        ],
       },
     });
     const repository = createMeetingRepository(store);

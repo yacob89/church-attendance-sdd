@@ -4,13 +4,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AttendanceDialog } from '@/features/attendance/components/AttendanceDialog';
 import { useAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useMeetingTypes } from '@/features/meeting-types/hooks/useMeetingTypes';
 import { saintFullName, type SaintRecord } from '@/features/saints/domain/saint';
 import { useSaints } from '@/features/saints/hooks/useSaints';
 import { TagBadge } from '@/features/tags/components/TagBadge';
 import { Can } from '@/shared/auth/Can';
+import { ROLES } from '@/shared/auth/roles';
 import { DeleteMeetingDialog } from '../components/DeleteMeetingDialog';
 import { MeetingFormDialog } from '../components/MeetingFormDialog';
 import { formatMeetingDate } from '../domain/meeting';
@@ -37,7 +37,6 @@ export function MeetingDetailPage() {
   } = useAttendance(meeting?.id);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [attendanceOpen, setAttendanceOpen] = useState(false);
 
   if (isLoading) {
     return (
@@ -71,7 +70,7 @@ export function MeetingDetailPage() {
     .map((saintId) => saints.find((saint) => saint.id === saintId))
     .filter((saint): saint is SaintRecord => Boolean(saint));
   const presentCount = presentSaints.length;
-  const recorded = Boolean(attendanceSnapshot?.recordedAt);
+  const recorded = attendanceSnapshot?.recorded ?? presentCount > 0;
 
   return (
     <section className="space-y-6">
@@ -130,15 +129,16 @@ export function MeetingDetailPage() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle>Attendance</CardTitle>
-          <Can>
+          <Can role={ROLES.OPERATOR}>
             <Button
-              data-testid="record-attendance"
+              asChild
+              data-testid="open-check-in"
               variant="outline"
               size="sm"
-              disabled={attendanceLoading}
-              onClick={() => setAttendanceOpen(true)}
             >
-              {recorded ? 'Edit attendance' : 'Record attendance'}
+              <Link to={`/meetings/${meeting.id}/check-in`}>
+                {recorded ? 'Open check-in' : 'Start check-in'}
+              </Link>
             </Button>
           </Can>
         </CardHeader>
@@ -180,23 +180,13 @@ export function MeetingDetailPage() {
                 </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {recorded
-                    ? 'No one was recorded present.'
-                    : 'Record who attended this meeting.'}
+                  No attendance recorded yet.
                 </p>
               )}
             </>
           )}
         </CardContent>
       </Card>
-
-      <AttendanceDialog
-        open={attendanceOpen}
-        onOpenChange={setAttendanceOpen}
-        meetingId={meeting.id}
-        saints={saints}
-        snapshot={attendanceSnapshot}
-      />
 
       <MeetingFormDialog
         open={editOpen}

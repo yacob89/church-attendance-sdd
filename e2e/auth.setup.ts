@@ -2,9 +2,15 @@ import { expect, test as setup, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { performSignIn, signInScreen } from './support/auth';
-import { adminUser, viewerUser, type TestUser } from './support/test-user';
+import {
+  adminUser,
+  operatorUser,
+  viewerUser,
+  type TestUser,
+} from './support/test-user';
 
 const adminAuthFile = 'playwright/.auth/admin.json';
+const operatorAuthFile = 'playwright/.auth/operator.json';
 const viewerAuthFile = 'playwright/.auth/viewer.json';
 
 async function saveSession(page: Page, user: TestUser, authFile: string) {
@@ -18,6 +24,10 @@ async function saveSession(page: Page, user: TestUser, authFile: string) {
 
 setup('authenticate admin', async ({ page }) => {
   await saveSession(page, adminUser, adminAuthFile);
+});
+
+setup('authenticate operator', async ({ page }) => {
+  await saveSession(page, operatorUser, operatorAuthFile);
 });
 
 setup('authenticate viewer', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { getDataClient } from '@/shared/data/client';
 import { unwrap } from '@/shared/data/errors';
+import { listAll } from '@/shared/data/listAll';
 import type { TagRecord } from '../../tags/domain/tag';
 import type { SaintGender } from '../domain/saint';
 
@@ -91,12 +92,14 @@ export interface SaintStore {
   countAttendanceForSaint(saintId: string): Promise<number>;
 }
 
-export function createAmplifySaintStore(): SaintStore {
-  const client = getDataClient();
-
+export function createAmplifySaintStore(
+  client: ReturnType<typeof getDataClient> = getDataClient(),
+): SaintStore {
   return {
     async listSaints() {
-      const rows = unwrap(await client.models.Saint.list());
+      const rows = await listAll((nextToken) =>
+        client.models.Saint.list({ nextToken }),
+      );
       return rows.map(toSaintBase);
     },
 
@@ -106,12 +109,16 @@ export function createAmplifySaintStore(): SaintStore {
     },
 
     async listTags() {
-      const rows = unwrap(await client.models.Tag.list());
+      const rows = await listAll((nextToken) =>
+        client.models.Tag.list({ nextToken }),
+      );
       return rows.map(toTag);
     },
 
     async listLinks() {
-      const rows = unwrap(await client.models.SaintTag.list());
+      const rows = await listAll((nextToken) =>
+        client.models.SaintTag.list({ nextToken }),
+      );
       return rows.map((row) => ({
         id: row.id,
         saintId: row.saintId,
@@ -121,10 +128,11 @@ export function createAmplifySaintStore(): SaintStore {
     },
 
     async listLinksForSaint(saintId) {
-      const rows = unwrap(
-        await client.models.SaintTag.list({
-          filter: { saintId: { eq: saintId } },
-        }),
+      const rows = await listAll((nextToken) =>
+        client.models.SaintTag.listSaintTagBySaintId(
+          { saintId },
+          { nextToken },
+        ),
       );
 
       return rows.map((row) => ({
@@ -154,10 +162,11 @@ export function createAmplifySaintStore(): SaintStore {
     },
 
     async findLinkByPairKey(pairKey) {
-      const rows = unwrap(
-        await client.models.SaintTag.list({
-          filter: { pairKey: { eq: pairKey } },
-        }),
+      const rows = await listAll((nextToken) =>
+        client.models.SaintTag.listSaintTagByPairKey(
+          { pairKey },
+          { nextToken },
+        ),
       );
       const row = rows[0];
 
@@ -186,10 +195,11 @@ export function createAmplifySaintStore(): SaintStore {
     },
 
     async countAttendanceForSaint(saintId) {
-      const rows = unwrap(
-        await client.models.Attendance.list({
-          filter: { saintId: { eq: saintId } },
-        }),
+      const rows = await listAll((nextToken) =>
+        client.models.Attendance.listAttendanceBySaintId(
+          { saintId },
+          { nextToken },
+        ),
       );
 
       return rows.length;

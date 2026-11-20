@@ -2,13 +2,13 @@
 
 A fullstack church attendance app built on **AWS Amplify Gen 2** with a React + TypeScript frontend.
 
-The app manages meeting types, church meetings, saints (members), tags, attendance recording, and attendance reports. Every signed-in user can read attendance data; only members of the `ADMIN` Cognito group can create, update, or delete it.
+The app manages meeting types, church meetings, saints (members), tags, attendance recording, and attendance reports. Every signed-in user can read attendance data; `OPERATOR`s can record attendance and add visitors (create saints with tags), and `ADMIN`s have full create, update, and delete access.
 
 ## Stack
 
 - React 19 + TypeScript + Vite
 - AWS Amplify Gen 2 (code-first TypeScript backend)
-- Cognito (email/password auth, `ADMIN` / `VIEWER` groups), AppSync + DynamoDB (data)
+- Cognito (email/password auth, `ADMIN` / `OPERATOR` / `VIEWER` groups), AppSync + DynamoDB (data)
 - Amplify UI `Authenticator`
 - React Router
 - shadcn/ui on Tailwind CSS v4
@@ -53,8 +53,9 @@ For day-to-day development, run `npm run sandbox` in one terminal to watch backe
 | `npm run sandbox` | Amplify sandbox in watch mode |
 | `npm run sandbox:once` | Deploy the sandbox once |
 | `npm run sandbox:delete` | Delete all sandbox AWS resources |
-| `npm run e2e:user` | Create/reset the admin and viewer E2E users |
+| `npm run e2e:user` | Create/reset the admin, operator, and viewer E2E users |
 | `npm run assign:admin -- <email>` | Grant `ADMIN` to an existing Cognito user |
+| `npm run assign:operator -- <email>` | Grant `OPERATOR` to an existing Cognito user |
 | `npm run backfill:viewer` | Add `VIEWER` to existing Cognito users with no managed group (supports `-- --dry-run`) |
 | `npm run e2e` | Provision the test users and run Playwright |
 | `npm run e2e:ui` | Playwright UI mode |
@@ -66,32 +67,60 @@ Each saint has a `gender` attribute (`MALE` / `FEMALE` in the data model, shown 
 
 The field is optional at the data layer so existing saints created before gender was added remain readable, usable, and archiveable/restorable without a data migration. They appear as **Not specified** in the directory and detail view. Administrators can select the **Not specified** gender filter on the Saints page to find legacy records and open Edit to assign **Brother** or **Sister**.
 
-## Roles and admin access
+## Live attendance check-in
 
-Every authenticated user can read meeting types, saints, tags, meetings, attendance, and reports. Creating, editing, deleting, archiving, and recording attendance require membership in the `ADMIN` Cognito group. Authorization is enforced by the data API, so hiding controls in the UI is never the only protection.
+Attendance is recorded on a dedicated phone- and tablet-friendly check-in page at `/meetings/:id/check-in`, reached via **Start check-in** / **Open check-in** on the meeting detail page (`ADMIN` and `OPERATOR` only; `VIEWER` users see the read-only attendance list on the meeting detail page).
 
-New self-registered users are automatically added to the `VIEWER` Cognito group upon sign-up confirmation via the Cognito post-confirmation trigger. Existing users created before the trigger was deployed (or otherwise missing a managed group) can be repaired with the one-off backfill command:
+### Operator workflow
+
+1. Open a meeting and select **Start check-in** (or **Open check-in**).
+2. Use the sticky search bar at the top to find saints by first name, last name, reversed name order, or username. Search is fuzzy and folds accents and letter case.
+3. Tap anywhere on a saint's row to mark them present (green highlight + check icon) or tap again to unmark. Rows keep their position when tapped.
+4. By default, **Clear search on tap** clears the search field and keeps focus ready for the next arrival; toggle it off (persisted on the device) to keep the current filter text while marking a family.
+5. Use the **All / Present / Not marked** filter to review attendance, and watch the sticky live counter for the **Present** total along with **Brothers**, **Sisters**, and **Not specified** counts.
+6. If a search finds no match (or from the header **Visitor** button), open **Add visitor** to create a new saint (first name, last name, Brother or Sister, optional tags) and mark them present immediately. The dialog surfaces similar existing saints first to avoid duplicates and requires an active connection.
+
+### Sync behaviour and draft safety
+
+- **Per-tap autosave**: Every tap writes the latest desired state (`present` or `absent`) synchronously to a per-meeting outbox in `localStorage` before updating the screen, then reconciles to DynamoDB using a deterministic `Attendance` row ID (`meetingId#saintId`) so retries and concurrent marks never create duplicates.
+- **Visible status**: Each row displays `Pending` while saving, `Saved` once confirmed by the server, or `Unsaved` if delivery failed. The sticky header shows `Saved`, `Saving N`, or `N unsaved`, and escalates to an alert banner with a **Retry now** button if changes remain unsaved.
+- **Survives brief drops and reloads**: The sync worker retries with capped exponential backoff (up to 4 concurrent writes) and flushes automatically on `online` and `visibilitychange`. Unsaved marks are restored from `localStorage` after a reload, a `beforeunload` warning guards desktop tabs, and clicking **Sign out** with unsaved marks warns the user while keeping the outbox on the device.
+- **Multiple operators**: Open check-in pages subscribe to AppSync create/delete events for the meeting so marks merge and appear live across devices. Because mobile websockets can drop during sleep or network switches, the page also refetches the meeting's attendance via the `meetingId` secondary index on reconnect, visibility change, and a periodic interval.
+- **Derived recorded status**: A meeting counts as **Recorded** whenever at least one saint is marked present and returns to **Not recorded** if everyone is unmarked. All directory, meeting, attendance, and report reads paginate through `nextToken` so directories and meetings with more than 100 rows load completely.
+
+## Roles and access control
+
+Every authenticated user has one effective role ordered `ADMIN > OPERATOR > VIEWER` (when a user belongs to multiple groups, the highest role wins):
+
+- **VIEWER**: read-only access to meeting types, saints, tags, meetings, attendance, and reports.
+- **OPERATOR**: everything a `VIEWER` can read, plus creating and deleting attendance records and creating saints together with tag assignments (for adding visitors at check-in). Operators cannot edit, archive, or delete saints, and cannot create, edit, or delete meetings, meeting types, or tags.
+- **ADMIN**: full read and write access to all records.
+
+Authorization is enforced by the data API, so hiding controls in the UI is never the only protection.
+
+New self-registered users are automatically added to the `VIEWER` Cognito group upon sign-up confirmation via the Cognito post-confirmation trigger, unless they already hold `ADMIN`, `OPERATOR`, or `VIEWER`. Existing users created before the trigger was deployed (or otherwise missing a managed group) can be repaired with the one-off backfill command (users already in `ADMIN`, `OPERATOR`, or `VIEWER` are left untouched):
 
 ```bash
 npm run backfill:viewer -- --dry-run   # preview changes
 npm run backfill:viewer                # assign VIEWER to groupless users
 ```
 
-Promote an existing user, after they have signed up or been created in Cognito:
+Promote an existing user after they have signed up or been created in Cognito (granting a role never removes a higher role):
 
 ```bash
+npm run assign:operator -- volunteer@example.com
 npm run assign:admin -- person@example.com
 ```
 
 Cognito group membership is embedded in the access token, so any backfilled or promoted user must sign out and sign in again before the new group appears in their session. There is no in-app role administration.
 
-The E2E users are `e2e-admin@example.com` (`ADMIN`) and `e2e-viewer@example.com` (`VIEWER`), reset idempotently by `npm run e2e:user`. Override them with `.env.e2e` (copy `.env.e2e.example`); that file and `playwright/.auth/` are gitignored.
+The E2E users are `e2e-admin@example.com` (`ADMIN`), `e2e-operator@example.com` (`OPERATOR`), and `e2e-viewer@example.com` (`VIEWER`), reset idempotently by `npm run e2e:user`. Override them with `.env.e2e` (copy `.env.e2e.example`); that file and `playwright/.auth/` are gitignored.
 
 If `npm install` reports a React 19 peer-dependency conflict while adding the form stack, rerun with `npm install --legacy-peer-deps`; the committed lockfile keeps subsequent installs consistent.
 
 ## E2E tests
 
-Playwright signs in through the real Amplify Authenticator against the deployed sandbox. The `setup` project saves authenticated browser states for both roles to `playwright/.auth/admin.json` and `playwright/.auth/viewer.json`; specs then reuse the admin state by default and opt into the viewer state when testing read-only behavior.
+Playwright signs in through the real Amplify Authenticator against the deployed sandbox. The `setup` project saves authenticated browser states for all three roles to `playwright/.auth/admin.json`, `playwright/.auth/operator.json`, and `playwright/.auth/viewer.json`; specs reuse the admin state by default and opt into the operator or viewer states when testing role-specific behavior.
 
 The suite covers:
 
@@ -101,7 +130,8 @@ The suite covers:
 - navigation across the attendance pages
 - sign-out returning to the sign-in screen
 - admin CRUD for tags, saints, meeting types, and meetings
-- attendance recording and reporting
+- live check-in recording, counter breakdown, quick-add visitor, offline/reload delivery, concurrent two-operator sync, >100-row pagination, and phone/tablet viewport layout
+- attendance reporting
 - viewer read-only behavior and server-side rejection of viewer writes
 
 The test users are provisioned idempotently through Cognito admin APIs:
