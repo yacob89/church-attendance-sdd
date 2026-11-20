@@ -19,6 +19,7 @@ The app manages meeting types, church meetings, saints (members), tags, attendan
 ## Prerequisites
 
 - Node 24 LTS (`nvm use` reads `.nvmrc`)
+- [OpenSpec CLI](https://github.com/openspec/openspec) (`bun add -g openspec` or `npm install -g openspec`) for specification and change workflows
 - An AWS account with [CDK bootstrapped](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping.html) in the target region
 - AWS credentials available through the `personal` profile (all npm scripts set `AWS_PROFILE=personal` and `AWS_REGION=us-east-1`)
 
@@ -60,6 +61,52 @@ For day-to-day development, run `npm run sandbox` in one terminal to watch backe
 | `npm run e2e` | Provision the test users and run Playwright |
 | `npm run e2e:ui` | Playwright UI mode |
 | `npm run e2e:full` | Deploy the sandbox, then run E2E |
+
+## Specification and change management (OpenSpec)
+
+This repository follows **Spec-Driven Development (SDD)** managed by [OpenSpec](https://github.com/openspec/openspec). Specifications represent the living source of truth for all domain requirements, data structures, and access policies. Code changes, Vitest unit tests, and Playwright E2E suites trace directly to scenarios defined in `openspec/`.
+
+### Directory structure
+
+- **`openspec/config.yaml`**: Project configuration setting the workflow schema (`schema: spec-driven`).
+- **`openspec/specs/`**: Canonical, living specifications organized by capability domain:
+  - `access-control/`: Role definitions (`ADMIN`, `OPERATOR`, `VIEWER`), group hierarchies, and data/route authorization guards.
+  - `attendance-recording/`: Live check-in flow, headcount mode, local outbox queue, retry backoff, and multi-operator AppSync subscriptions.
+  - `attendance-reporting/`: Aggregations, gender breakdowns (Brothers/Sisters), meeting mode differentiation, and trend calculations.
+  - `meeting-types/`: Meeting type configuration, defaults, and deletion rules.
+  - `meetings/`: Meeting scheduling, attendance mode selection (`Named` vs. `Headcount`), and recorded status transitions.
+  - `saint-directory/`: Saint directory roster, gender assignment (`Brother`, `Sister`, `Not specified`), fuzzy search, and archive/restore lifecycle.
+  - `saint-tags/`: Tag taxonomy, color styling, and member associations.
+- **`openspec/changes/`**: Active change proposals under review or implementation. Each proposal contains:
+  - `proposal.md`: Problem statement, proposed solution, scope, and non-goals.
+  - `design.md`: Technical approach, data models, GraphQL operations, and UX patterns.
+  - `specs/<capability>/spec.md`: Delta specifications introducing new requirements and Given/When/Then scenarios.
+  - `tasks.md`: Phased implementation checklist tracking progress.
+- **`openspec/changes/archive/`**: Permanent history of completed and archived changes. When a change is archived, its delta specs merge into the living specs in `openspec/specs/`.
+
+### Common CLI commands
+
+| Command | Purpose |
+| --- | --- |
+| `openspec list` | List active change proposals and their status |
+| `openspec list --specs` | List all core capability specifications and requirement counts |
+| `openspec show <name>` | Display details of a spec or active change |
+| `openspec view` | Open interactive TUI / web dashboard to explore specs and changes |
+| `openspec new change <name>` | Scaffold a new change proposal directory |
+| `openspec status --change <name>` | View artifact completion status for a proposal |
+| `openspec validate <name>` | Validate change or spec structure against schema rules |
+| `openspec archive <name>` | Archive a completed change and merge delta specs into `openspec/specs/` |
+
+### Feature workflow lifecycle
+
+1. **Propose**: Create a proposal directory with `openspec new change <name>` (or use the AI agent skill `openspec-propose`). Author `proposal.md`, `design.md`, delta `specs/`, and `tasks.md`.
+2. **Review & Validate**: Verify artifacts with `openspec validate <name>` and `openspec status --change <name>`.
+3. **Implement**: Work through tasks in `tasks.md` (or run `openspec-apply-change`). Write frontend code, update Amplify resources, and add unit and E2E tests corresponding to the spec scenarios. Mark completed checklist items in `tasks.md`.
+4. **Verify**: Run full validation:
+   ```bash
+   npm run typecheck && npm run lint && npm run test:unit && npm run e2e
+   ```
+5. **Archive**: Once all tasks are checked and tests pass, run `openspec archive <name>` (or `openspec-archive-change`). This automatically merges delta specs into `openspec/specs/` and moves the proposal to `openspec/changes/archive/YYYY-MM-DD-<name>/`.
 
 ## Saint directory and gender backfill
 
