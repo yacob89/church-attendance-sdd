@@ -1,10 +1,10 @@
 export function DashboardPage() {
   return (
-    <section className="page">
-      <h1>Dashboard</h1>
-      <p>
-        Attendance features are coming soon. Authentication and the typed data
-        layer are wired and ready for the first model.
+    <section className="space-y-2">
+      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+      <p className="max-w-prose text-muted-foreground">
+        Record meetings, keep the saint directory current, and review attendance
+        from the navigation above.
       </p>
     </section>
   );

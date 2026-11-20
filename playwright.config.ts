@@ -53,7 +53,7 @@ export default defineConfig({
       testIgnore: /auth\.setup\.ts/,
       use: {
         ...devices['Desktop Chrome'],
-        storageState: 'playwright/.auth/user.json',
+        storageState: 'playwright/.auth/admin.json',
       },
       dependencies: ['setup'],
     },
